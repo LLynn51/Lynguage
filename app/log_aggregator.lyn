@@ -1,4 +1,4 @@
-# Stage 1: state, bounded samples, and service metrics.
+# Lightweight log analysis: parsing, bounded samples, aggregation, and reports.
 # LogRecord values passed to observe/accept must already be validated.
 struct LogRecord {
     seq: int
@@ -176,30 +176,195 @@ def (self: AnalysisSummary) reject(line_no: int, raw_line: str, code: str) -> vo
     self.invalid_lines = self.invalid_lines + 1
 }
 
-# This small entry demonstrates the stage; detailed assertions live in app/tests.
-def run_stage1_demo() -> Result<void, str> {
-    let ring = make_ring_buffer<int>(3)?
-    println("ring.empty", ring.size(), ring.snapshot())
-    ring.push(10)
-    ring.push(20)
-    println("ring.partial", ring.size(), ring.snapshot())
-    ring.push(30)
-    println("ring.full", ring.size(), ring.snapshot())
-    let value = 40
-    while value <= 80 {
-        ring.push(value)
-        value = value + 10
+def parse_int_field(text: str, field_name: str) -> Result<int, str> {
+    let parsed = parse_int(trim(text))
+    if parsed.is_err() {
+        return Err("E_NUMBER:" + field_name)
     }
-    println("ring.wrapped", ring.size(), ring.snapshot())
-    println("ring.invalid", make_ring_buffer<int>(0), make_ring_buffer<int>(-1))
-    let metrics = make_service_metrics(2)
-    metrics.observe(LogRecord(seq: 1, service_id: 2, status_code: 200, latency_ms: 0.25))
-    metrics.observe(LogRecord(seq: 2, service_id: 2, status_code: 503, latency_ms: 500.5))
-    println("metrics", metrics.request_count, metrics.total_latency_ms,
-        metrics.average_latency_ms(), metrics.anomaly_rate())
+    return Ok(parsed?)
+}
+
+def parse_latency_field(text: str) -> Result<float32, str> {
+    let parsed = parse_float(trim(text))
+    if parsed.is_err() {
+        return Err("E_NUMBER:latency_ms")
+    }
+    let value = parsed?
+    # IEEE 754: NaN and either infinity subtract to NaN, which differs from zero.
+    if value - value != 0.0 {
+        return Err("E_LATENCY_NONFINITE")
+    }
+    if value < 0.0 {
+        return Err("E_LATENCY_NEGATIVE")
+    }
+    if value > 60000.0 {
+        return Err("E_LATENCY_RANGE")
+    }
+    # Narrow only after checking the original float64 value.
+    return Ok(float32(value))
+}
+
+def parse_log_line(line: str) -> Result<LogRecord, str> {
+    let fields = split(line, "|")
+    if len(fields) != 4 {
+        return Err("E_FORMAT")
+    }
+    let seq = parse_int_field(fields[0], "seq")?
+    if seq < 1 or seq > 1000000000 {
+        return Err("E_SEQUENCE")
+    }
+    let service_id = parse_int_field(fields[1], "service_id")?
+    if service_id < 0 or service_id > 7 {
+        return Err("E_SERVICE")
+    }
+    let status_code = parse_int_field(fields[2], "status_code")?
+    if status_code < 100 or status_code > 599 {
+        return Err("E_STATUS")
+    }
+    let latency_ms = parse_latency_field(fields[3])?
+    return Ok(LogRecord(
+        seq: seq,
+        service_id: int32(service_id),
+        status_code: int32(status_code),
+        latency_ms: latency_ms
+    ))
+}
+
+def analyze_text(content: str, sample_capacity: int) -> Result<AnalysisSummary, str> {
+    let summary = make_summary(sample_capacity)?
+    if content == "" {
+        return Ok(summary)
+    }
+    let lines = split(content, "\n")
+    let line_count = len(lines)
+    # Drop exactly one split artifact; actual blank records remain visible.
+    if lines[line_count - 1] == "" {
+        line_count = line_count - 1
+    }
+    let index = 0
+    while index < line_count {
+        let raw_line = lines[index]
+        if ends_with(raw_line, "\r") {
+            raw_line = substring(raw_line, 0, len(raw_line) - 1)
+        }
+        let parsed = parse_log_line(raw_line)
+        # Do not use ? here: a bad record must not terminate the batch.
+        if parsed.is_ok() {
+            summary.accept(parsed.unwrap())
+        } else {
+            summary.reject(index + 1, raw_line, parsed.unwrap_err())
+        }
+        index = index + 1
+    }
+    return Ok(summary)
+}
+
+def analyze_file(input_path: str, sample_capacity: int) -> Result<AnalysisSummary, str> {
+    let content = read_file(input_path)?
+    return analyze_text(content, sample_capacity)
+}
+
+def escape_report_text(value: str) -> str {
+    let escaped = replace(value, "\\", "\\\\")
+    escaped = replace(escaped, "\t", "\\t")
+    escaped = replace(escaped, "\r", "\\r")
+    return replace(escaped, "\n", "\\n")
+}
+
+def render_report(summary: AnalysisSummary) -> str {
+    let service_rows = make_slice<str>(0, len(summary.services))
+    let service_ids = summary.services.keys()
+    sort(service_ids)
+    let request_sum = 0
+    let server_error_sum = 0
+    let slow_sum = 0
+    let anomaly_sum = 0
+    let index = 0
+    while index < len(service_ids) {
+        let metrics = summary.services.get(service_ids[index]).unwrap()
+        request_sum = request_sum + metrics.request_count
+        server_error_sum = server_error_sum + metrics.server_error_count
+        slow_sum = slow_sum + metrics.slow_count
+        anomaly_sum = anomaly_sum + metrics.anomaly_count
+        let columns = make_slice<str>(0, 11)
+        columns = append(columns, "SERVICE")
+        columns = append(columns, "id=" + to_str(metrics.service_id))
+        columns = append(columns, "requests=" + to_str(metrics.request_count))
+        columns = append(columns, "4xx=" + to_str(metrics.client_error_count))
+        columns = append(columns, "5xx=" + to_str(metrics.server_error_count))
+        columns = append(columns, "slow=" + to_str(metrics.slow_count))
+        columns = append(columns, "anomalies=" + to_str(metrics.anomaly_count))
+        columns = append(columns, "total_latency_ms=" + to_str(metrics.total_latency_ms))
+        columns = append(columns, "avg_latency_ms=" + to_str(metrics.average_latency_ms()))
+        columns = append(columns, "max_latency_ms=" + to_str(metrics.max_latency_ms))
+        columns = append(columns, "anomaly_rate=" + to_str(metrics.anomaly_rate()))
+        service_rows = append(service_rows, join(columns, "\t"))
+        index = index + 1
+    }
+    let error_sum = 0
+    let error_values = summary.error_counts.values()
+    index = 0
+    while index < len(error_values) {
+        error_sum = error_sum + error_values[index]
+        index = index + 1
+    }
+    let rows = make_slice<str>(0, 24)
+    rows = append(rows, "LOG_AGGREGATOR_REPORT\t1")
+    rows = append(rows, "TOTAL\tlines=" + to_str(summary.total_lines)
+        + "\tvalid=" + to_str(summary.valid_lines) + "\tinvalid=" + to_str(summary.invalid_lines))
+    rows = append(rows, "CONSERVATION\tlines=" + to_str(summary.total_lines == summary.valid_lines + summary.invalid_lines)
+        + "\tservices=" + to_str(request_sum == summary.valid_lines)
+        + "\tparse_errors=" + to_str(error_sum == summary.invalid_lines))
+    rows = append(rows, "BUSINESS\t5xx=" + to_str(server_error_sum)
+        + "\tslow=" + to_str(slow_sum) + "\tanomalies=" + to_str(anomaly_sum))
+    rows = extend(rows, service_rows)
+    let categories = split("E_FORMAT|E_NUMBER|E_SERVICE|E_STATUS|E_LATENCY_NEGATIVE|E_LATENCY_NONFINITE|E_SEQUENCE|E_LATENCY_RANGE", "|")
+    index = 0
+    while index < len(categories) {
+        let category = categories[index]
+        rows = append(rows, "ERROR\tcode=" + category
+            + "\tcount=" + to_str(summary.error_counts.get(category).unwrap_or(0)))
+        index = index + 1
+    }
+    let samples = summary.recent_errors.snapshot()
+    index = 0
+    while index < len(samples) {
+        let sample = samples[index]
+        rows = append(rows, "SAMPLE\tline=" + to_str(sample.line_no)
+            + "\tcode=" + escape_report_text(sample.code)
+            + "\traw=" + escape_report_text(sample.raw_line))
+        index = index + 1
+    }
+    return join(rows, "\n") + "\n"
+}
+
+def run_pipeline(input_path: str, report_path: str, sample_capacity: int) -> Result<void, str> {
+    let summary = analyze_file(input_path, sample_capacity)?
+    let report = render_report(summary)
+    write_file(report_path, report)?
     return Ok()
 }
 
-# STAGE1_ENTRY
-run_stage1_demo().unwrap()
-println("STAGE1_DEMO_OK")
+def run_timed_pipeline(input_path: str, report_path: str, sample_capacity: int) -> Result<void, str> {
+    let started_ns = clock_ns()
+    let result = run_pipeline(input_path, report_path, sample_capacity)
+    let elapsed_ns = clock_ns() - started_ns
+    # Wall-clock diagnostics are deliberately excluded from report bytes.
+    println("DIAGNOSTIC elapsed_ns", elapsed_ns)
+    return result
+}
+
+def print_run_status(result: Result<void, str>) -> void {
+    if result.is_ok() {
+        println("RUN_OK")
+    } else {
+        println("RUN_ERROR", result.unwrap_err())
+    }
+}
+
+# APPLICATION_ENTRY
+const INPUT_PATH = "app/data/sample_1k.log"
+const REPORT_PATH = "app/data/sample_1k.report.txt"
+const SAMPLE_CAPACITY = 16
+let result = run_timed_pipeline(INPUT_PATH, REPORT_PATH, SAMPLE_CAPACITY)
+print_run_status(result)

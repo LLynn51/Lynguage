@@ -1,0 +1,67 @@
+# Standalone UTF-8 fixture generator. Run from the repository root.
+# Set GENERATE_STRESS at the entry below to also produce access_100k.log.
+# generate_log_line expects a positive physical line number.
+def generate_log_line(seq: int, randomize: bool) -> str {
+    let service_id = seq % 8
+    let status_choice = seq % 10
+    let latency_ms = float(seq % 4000) * 0.25
+    if randomize {
+        service_id = rand_int(8)
+        status_choice = rand_int(10)
+        latency_ms = float(rand_int(4000)) * 0.25
+    }
+    let status_code = 200
+    if status_choice == 0 {
+        status_code = 503
+    } elif status_choice == 1 {
+        status_code = 404
+    }
+    let seq_text = to_str(seq)
+    let latency_text = to_str(latency_ms)
+    let residue = seq % 100
+    if residue == 1 {
+        return seq_text + "|" + to_str(service_id) + "|" + to_str(status_code)
+    } elif residue == 2 {
+        latency_text = "oops"
+    } elif residue == 3 {
+        service_id = 8
+    } elif residue == 4 {
+        status_code = 600
+    } elif residue == 5 {
+        latency_text = "-1"
+    } elif residue == 6 {
+        latency_text = "NaN"
+    } elif residue == 7 {
+        seq_text = "0"
+    } elif residue == 8 {
+        latency_text = "60001"
+    }
+    return seq_text + "|" + to_str(service_id) + "|" + to_str(status_code) + "|" + latency_text
+}
+
+def generate_logs(path: str, count: int, randomize: bool) -> Result<void, str> {
+    if count < 0 or count > 1000000000 {
+        return Err("E_COUNT:range_0_1000000000")
+    }
+    let lines = make_slice<str>(0, count)
+    let seq = 1
+    while seq <= count {
+        lines = append(lines, generate_log_line(seq, randomize))
+        seq = seq + 1
+    }
+    let content = join(lines, "\n")
+    if count > 0 {
+        content = content + "\n"
+    }
+    write_file(path, content)?
+    return Ok()
+}
+
+# GENERATOR_ENTRY
+const GENERATE_STRESS: bool = false
+generate_logs("app/data/sample_1k.log", 1000, false).unwrap()
+println("GENERATED sample_1k.log 1000")
+if GENERATE_STRESS {
+    generate_logs("app/data/access_100k.log", 100000, false).unwrap()
+    println("GENERATED access_100k.log 100000")
+}

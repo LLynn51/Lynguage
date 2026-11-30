@@ -7,9 +7,9 @@ $workspace = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $appSource = Join-Path $workspace 'app/log_aggregator.lyn'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $source = [System.IO.File]::ReadAllText($appSource)
-$marker = '# STAGE1_ENTRY'
+$marker = '# APPLICATION_ENTRY'
 $markerIndex = $source.IndexOf($marker, [System.StringComparison]::Ordinal)
-if ($markerIndex -lt 0) { throw 'Missing stage 1 entry marker' }
+if ($markerIndex -lt 0) { throw 'Missing application entry marker' }
 $cases = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'stage1_cases.lyn'))
 $suitePath = Join-Path $PSScriptRoot 'stage1_suite.generated.lyn'
 [System.IO.File]::WriteAllText($suitePath, $source.Substring(0, $markerIndex) + $cases, $utf8)
@@ -26,7 +26,6 @@ New-Item -ItemType Directory -Force -Path $env:GOCACHE, $env:GOMODCACHE, $env:GO
 Push-Location $workspace
 try {
     foreach ($target in @(
-        @{ Name = 'demo'; Path = $appSource; Marker = 'STAGE1_DEMO_OK' },
         @{ Name = 'tests'; Path = $suitePath; Marker = 'STAGE1_TESTS_OK' }
     )) {
         $outputs = @{}

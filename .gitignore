@@ -76,3 +76,6 @@ htmlcov/
 
 # Jupyter Notebook 检查点
 .ipynb_checkpoints/
+
+# 运行时数据
+app/data/

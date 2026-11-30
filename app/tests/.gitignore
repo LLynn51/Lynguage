@@ -2,3 +2,7 @@
 .tmp/
 bin/
 stage1_suite.generated.lyn
+stage2_suite.generated.lyn
+stage2_stress.generated.lyn
+stage3_suite.generated.lyn
+stage3_stress.generated.lyn

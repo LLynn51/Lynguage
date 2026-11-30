@@ -1,0 +1,152 @@
+# Combined with application declarations by verify_stage3.ps1.
+def stage3_expect(condition: bool, label: str) -> Result<void, str> {
+    if not condition {
+        return Err("ASSERT_FAILED:" + label)
+    }
+    return Ok()
+}
+
+def check_analysis_lines() -> Result<void, str> {
+    let empty = analyze_text("", 2)?
+    stage3_expect(empty.total_lines == 0 and empty.recent_errors.size() == 0, "empty file")?
+    let single = analyze_text("1|0|200|0", 2)?
+    let lf = analyze_text("1|0|200|0\n", 2)?
+    let crlf = analyze_text("1|0|200|0\r\n", 2)?
+    stage3_expect(single.total_lines == 1 and single.valid_lines == 1, "no terminal newline")?
+    stage3_expect(render_report(single) == render_report(lf), "one LF is not another record")?
+    stage3_expect(render_report(single) == render_report(crlf), "CRLF equivalent")?
+    let blank = analyze_text("\n", 2)?
+    let two_blanks = analyze_text("\r\n\r\n", 2)?
+    stage3_expect(blank.total_lines == 1 and blank.invalid_lines == 1, "one empty physical record")?
+    stage3_expect(two_blanks.total_lines == 2 and two_blanks.invalid_lines == 2, "two empty physical records")?
+    let double_tail = analyze_text("1|0|200|0\n\n", 2)?
+    stage3_expect(double_tail.total_lines == 2 and double_tail.invalid_lines == 1, "retain trailing blank record")?
+    let middle = analyze_text("1|0|200|0\r\n\r\n2|0|200|0\r\n", 2)?
+    stage3_expect(middle.total_lines == 3 and middle.valid_lines == 2, "continue after middle blank")?
+    let sample = middle.recent_errors.snapshot()[0]
+    stage3_expect(sample.line_no == 2 and sample.raw_line == "" and sample.code == "E_FORMAT", "blank sample location")?
+    let raw = analyze_text("bad\r\n", 1)?
+    stage3_expect(raw.recent_errors.snapshot()[0].raw_line == "bad", "sample excludes CRLF terminator")?
+    let invalid = analyze_text("", 0)
+    stage3_expect(invalid.is_err() and invalid.unwrap_err() == "E_CAPACITY:must_be_positive", "validate capacity even on empty input")?
+    println("PASS line boundaries: empty LF CRLF interior blank terminal artifact")
+    return Ok()
+}
+
+def check_batch_and_report() -> Result<void, str> {
+    let text = "1|7|200|0.25\n2|2|503|499.75\n3|2|404|500\n4|2|500|1000\n5|2|200|0.25\nbad|0|200|1\n6|0|200|oops\nbroken\n\n9|7|200|0.75\n"
+    let summary = analyze_text(text, 2)?
+    stage3_expect(summary.total_lines == 10 and summary.valid_lines == 6 and summary.invalid_lines == 4, "batch totals")?
+    let metrics = summary.services.get(int32(2)).unwrap()
+    stage3_expect(metrics.request_count == 4 and metrics.client_error_count == 1, "service counts")?
+    stage3_expect(metrics.server_error_count == 2 and metrics.slow_count == 2, "5xx and slow")?
+    stage3_expect(metrics.anomaly_count == 3, "overlap deduplicated")?
+    stage3_expect(metrics.total_latency_ms == 2000.0 and metrics.average_latency_ms() == 500.0, "batch latency")?
+    stage3_expect(metrics.anomaly_rate() == 0.75, "batch rate")?
+    stage3_expect(summary.services.get(int32(7)).unwrap().request_count == 2, "continue after errors")?
+    stage3_expect(summary.error_counts.get("E_NUMBER").unwrap_or(0) == 2, "field errors grouped")?
+    stage3_expect(summary.error_counts.get("E_FORMAT").unwrap_or(0) == 2, "blank and malformed grouped")?
+    let samples = summary.recent_errors.snapshot()
+    stage3_expect(len(samples) == 2 and samples[0].line_no == 8 and samples[1].line_no == 9, "ring overwrites oldest")?
+    let report = render_report(summary)
+    stage3_expect(report == render_report(summary), "repeat render deterministic")?
+    let rows = split(report, "\n")
+    stage3_expect(rows[0] == "LOG_AGGREGATOR_REPORT\t1", "report version")?
+    stage3_expect(rows[1] == "TOTAL\tlines=10\tvalid=6\tinvalid=4", "report totals")?
+    stage3_expect(rows[2] == "CONSERVATION\tlines=true\tservices=true\tparse_errors=true", "all conservation checks")?
+    stage3_expect(rows[3] == "BUSINESS\t5xx=2\tslow=2\tanomalies=3", "business totals")?
+    stage3_expect(starts_with(rows[4], "SERVICE\tid=2\t") and starts_with(rows[5], "SERVICE\tid=7\t"), "service sort independent of insertion")?
+    stage3_expect(rows[6] == "ERROR\tcode=E_FORMAT\tcount=2" and rows[7] == "ERROR\tcode=E_NUMBER\tcount=2", "fixed error order")?
+    stage3_expect(rows[14] == "SAMPLE\tline=8\tcode=E_FORMAT\traw=broken", "first retained sample")?
+    stage3_expect(rows[15] == "SAMPLE\tline=9\tcode=E_FORMAT\traw=", "last retained sample")?
+    stage3_expect(len(rows) == 17 and rows[16] == "", "single report terminal LF")?
+    # Corrupt independent counters to prove the checks do not just print true.
+    summary.total_lines = summary.total_lines + 1
+    summary.valid_lines = summary.valid_lines + 1
+    summary.invalid_lines = summary.invalid_lines + 1
+    let corrupted = split(render_report(summary), "\n")
+    stage3_expect(corrupted[2] == "CONSERVATION\tlines=false\tservices=false\tparse_errors=false", "conservation detects inconsistency")?
+    let escaped = analyze_text("bad\\path\twith\rembedded\n", 2)?
+    let escaped_rows = split(render_report(escaped), "\n")
+    let last_sample = escaped_rows[len(escaped_rows) - 2]
+    stage3_expect(len(split(last_sample, "\t")) == 4, "sample controls cannot create report columns")?
+    stage3_expect(ends_with(last_sample, "raw=bad\\\\path\\twith\\rembedded"), "sample escaping")?
+    println("PASS aggregation/report: overlap grouping conservation ordering escaping samples")
+    return Ok()
+}
+
+def check_stage3_fixture(path: str, count: int) -> Result<void, str> {
+    let summary = analyze_file(path, 16)?
+    stage3_expect(summary.total_lines == count and summary.valid_lines == count / 100 * 92, "file valid total")?
+    stage3_expect(summary.invalid_lines == count / 100 * 8 and len(summary.services) == 8, "file invalid and service totals")?
+    let values = summary.error_counts.values()
+    stage3_expect(len(values) == 8, "eight categories")?
+    let index = 0
+    while index < len(values) {
+        stage3_expect(values[index] == count / 100, "file error category count")?
+        index = index + 1
+    }
+    let samples = summary.recent_errors.snapshot()
+    stage3_expect(len(samples) == 16, "bounded error samples")?
+    index = 0
+    while index < 16 {
+        let expected_line = count - 199 + index
+        if index >= 8 {
+            expected_line = count - 99 + index - 8
+        }
+        stage3_expect(samples[index].line_no == expected_line, "last two dirty blocks in chronological order")?
+        index = index + 1
+    }
+    let report_rows = split(render_report(summary), "\n")
+    stage3_expect(report_rows[2] == "CONSERVATION\tlines=true\tservices=true\tparse_errors=true", "file conservation")?
+    println("PASS analyzed fixture", count, "valid", summary.valid_lines, "invalid", summary.invalid_lines)
+    return Ok()
+}
+
+def check_stage3_io() -> Result<void, str> {
+    const output_path = "app/data/stage3-failure-output.txt"
+    write_file(output_path, "sentinel")?
+    let missing = run_pipeline("app/data/stage3-missing-input.log", output_path, 2)
+    stage3_expect(missing.is_err(), "missing input fatal")?
+    println("CASE missing_input")
+    print_run_status(missing)
+    let invalid_utf8 = run_pipeline("app/data/stage3-invalid-utf8.log", output_path, 2)
+    stage3_expect(invalid_utf8.is_err(), "invalid UTF-8 fatal")?
+    println("CASE invalid_utf8")
+    print_run_status(invalid_utf8)
+    let invalid_capacity = run_pipeline("app/data/sample_1k.log", output_path, 0)
+    stage3_expect(invalid_capacity.is_err() and invalid_capacity.unwrap_err() == "E_CAPACITY:must_be_positive", "bad capacity fatal")?
+    println("CASE invalid_capacity")
+    print_run_status(invalid_capacity)
+    let unchanged = read_file(output_path)?
+    stage3_expect(unchanged == "sentinel", "failed analysis does not overwrite output")?
+    let bad_output = run_pipeline("app/data/sample_1k.log", "app/data", 2)
+    stage3_expect(bad_output.is_err(), "write failure fatal")?
+    println("CASE write_failure")
+    print_run_status(bad_output)
+    write_file("app/data/stage3-dirty-only.log", "bad\n\n")?
+    let dirty_only = run_pipeline("app/data/stage3-dirty-only.log", "app/data/stage3-dirty-only.report.txt", 2)
+    stage3_expect(dirty_only.is_ok(), "dirty rows are recoverable")?
+    println("CASE dirty_only")
+    print_run_status(dirty_only)
+    let dirty_report = read_file("app/data/stage3-dirty-only.report.txt")?
+    stage3_expect(contains(split(dirty_report, "\n"), "TOTAL\tlines=2\tvalid=0\tinvalid=2"), "all dirty report written")?
+    let summary = analyze_file("app/data/sample_1k.log", 2)?
+    run_pipeline("app/data/sample_1k.log", "app/data/stage3-roundtrip.report.txt", 2)?
+    let saved = read_file("app/data/stage3-roundtrip.report.txt")?
+    stage3_expect(saved == render_report(summary), "read analyze render write readback")?
+    println("PASS I/O: fatal errors preserve output recoverable dirt roundtrip")
+    return Ok()
+}
+
+def run_stage3_tests() -> Result<void, str> {
+    check_analysis_lines()?
+    check_batch_and_report()?
+    check_stage3_fixture("app/data/sample_1k.log", 1000)?
+    check_stage3_fixture("app/data/access_100k.log", 100000)?
+    check_stage3_io()?
+    return Ok()
+}
+
+run_stage3_tests().unwrap()
+println("STAGE3_TESTS_OK")

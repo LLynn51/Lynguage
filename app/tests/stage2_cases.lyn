@@ -1,0 +1,190 @@
+# The harness combines application and generator declarations with these cases.
+def stage2_expect(condition: bool, label: str) -> Result<void, str> {
+    if not condition {
+        return Err("ASSERT_FAILED:" + label)
+    }
+    return Ok()
+}
+
+def expect_parse_error(line: str, code: str) -> Result<void, str> {
+    let result = parse_log_line(line)
+    stage2_expect(result.is_err(), "expected " + code + " for " + line)?
+    stage2_expect(result.unwrap_err() == code, "error code for " + line)?
+    return Ok()
+}
+
+def expected_dirty_code(seq: int) -> str {
+    let residue = seq % 100
+    if residue == 1 { return "E_FORMAT" }
+    if residue == 2 { return "E_NUMBER:latency_ms" }
+    if residue == 3 { return "E_SERVICE" }
+    if residue == 4 { return "E_STATUS" }
+    if residue == 5 { return "E_LATENCY_NEGATIVE" }
+    if residue == 6 { return "E_LATENCY_NONFINITE" }
+    if residue == 7 { return "E_SEQUENCE" }
+    if residue == 8 { return "E_LATENCY_RANGE" }
+    return ""
+}
+
+def check_fixture(path: str, count: int, deterministic: bool) -> Result<void, str> {
+    let content = read_file(path)?
+    let lines = split(content, "\n")
+    # Generated nonempty fixtures have exactly one trailing LF.
+    stage2_expect(len(lines) == count + 1 and lines[count] == "", "physical line count")?
+    let errors = make_map<str, int>()
+    let valid = 0
+    let invalid = 0
+    let block_valid = 0
+    let block_errors = make_map<str, int>()
+    let index = 0
+    while index < count {
+        let seq = index + 1
+        let result = parse_log_line(lines[index])
+        let expected_code = expected_dirty_code(seq)
+        if expected_code == "" {
+            stage2_expect(result.is_ok(), "normal line " + to_str(seq))?
+            let record = result.unwrap()
+            stage2_expect(record.seq == seq, "sequence preserved")?
+            stage2_expect(record.service_id >= 0 and record.service_id <= 7, "normal service")?
+            stage2_expect(record.status_code == 200 or record.status_code == 404 or record.status_code == 503, "normal status")?
+            stage2_expect(record.latency_ms >= 0.0 and record.latency_ms < 1000.0, "normal latency")?
+            if deterministic {
+                let expected_status: int32 = 200
+                if seq % 10 == 0 {
+                    expected_status = 503
+                } elif seq % 10 == 1 {
+                    expected_status = 404
+                }
+                stage2_expect(record.service_id == int32(seq % 8), "service formula")?
+                stage2_expect(record.status_code == expected_status, "status formula")?
+                stage2_expect(record.latency_ms == float32(float(seq % 4000) * 0.25), "latency formula")?
+            }
+            valid = valid + 1
+            block_valid = block_valid + 1
+        } else {
+            stage2_expect(result.is_err(), "dirty line " + to_str(seq))?
+            stage2_expect(result.unwrap_err() == expected_code, "fixed dirty position")?
+            let category = error_category(result.unwrap_err())
+            errors.set(category, errors.get(category).unwrap_or(0) + 1)
+            block_errors.set(category, block_errors.get(category).unwrap_or(0) + 1)
+            invalid = invalid + 1
+        }
+        if seq % 100 == 0 {
+            stage2_expect(block_valid == 92 and len(block_errors) == 8, "each block has 92 valid and 8 categories")?
+            let counts = block_errors.values()
+            let c = 0
+            while c < len(counts) {
+                stage2_expect(counts[c] == 1, "each block injects each error once")?
+                c = c + 1
+            }
+            block_valid = 0
+            block_errors.clear()
+        }
+        index = index + 1
+    }
+    stage2_expect(valid == count / 100 * 92 and invalid == count / 100 * 8, "fixture totals")?
+    let categories = split("E_FORMAT|E_NUMBER|E_SERVICE|E_STATUS|E_LATENCY_NEGATIVE|E_LATENCY_NONFINITE|E_SEQUENCE|E_LATENCY_RANGE", "|")
+    let category_index = 0
+    while category_index < len(categories) {
+        stage2_expect(errors.get(categories[category_index]).unwrap_or(0) == count / 100, "category totals")?
+        category_index = category_index + 1
+    }
+    println("PASS fixture", path, "valid", valid, "invalid", invalid, "each_error", count / 100)
+    return Ok()
+}
+
+def check_parse_boundaries() -> Result<void, str> {
+    expect_parse_error("", "E_FORMAT")?
+    expect_parse_error("   ", "E_FORMAT")?
+    expect_parse_error("1|0|200", "E_FORMAT")?
+    expect_parse_error("1|0|200|1|extra", "E_FORMAT")?
+    expect_parse_error("1|0|200|1|", "E_FORMAT")?
+    expect_parse_error("|0|200|1", "E_NUMBER:seq")?
+    expect_parse_error("1||200|1", "E_NUMBER:service_id")?
+    expect_parse_error("1|0||1", "E_NUMBER:status_code")?
+    expect_parse_error("1|0|200|", "E_NUMBER:latency_ms")?
+    expect_parse_error("1|0|200|   ", "E_NUMBER:latency_ms")?
+    expect_parse_error("one|0|200|1", "E_NUMBER:seq")?
+    expect_parse_error("1|svc|200|1", "E_NUMBER:service_id")?
+    expect_parse_error("1|0|OK|1", "E_NUMBER:status_code")?
+    expect_parse_error("1|0|200|oops", "E_NUMBER:latency_ms")?
+    expect_parse_error("0|0|200|1", "E_SEQUENCE")?
+    expect_parse_error("-1|0|200|1", "E_SEQUENCE")?
+    expect_parse_error("1000000001|0|200|1", "E_SEQUENCE")?
+    expect_parse_error("1|-1|200|1", "E_SERVICE")?
+    expect_parse_error("1|8|200|1", "E_SERVICE")?
+    expect_parse_error("1|0|99|1", "E_STATUS")?
+    expect_parse_error("1|0|600|1", "E_STATUS")?
+    expect_parse_error("1|0|200|-0.25", "E_LATENCY_NEGATIVE")?
+    expect_parse_error("1|0|200|60000.0001", "E_LATENCY_RANGE")?
+    expect_parse_error("1|0|200|NaN", "E_LATENCY_NONFINITE")?
+    expect_parse_error("1|0|200|Inf", "E_LATENCY_NONFINITE")?
+    expect_parse_error("1|0|200|+Inf", "E_LATENCY_NONFINITE")?
+    expect_parse_error("1|0|200|-Inf", "E_LATENCY_NONFINITE")?
+    expect_parse_error("1|0|200|1e309", "E_NUMBER:latency_ms")?
+    # Larger integers must be checked before narrowing to int32.
+    expect_parse_error("1|4294967296|200|1", "E_SERVICE")?
+    expect_parse_error("1|0|4294967496|1", "E_STATUS")?
+    let max_int = parse_int_field("9223372036854775807", "seq")?
+    let min_int = parse_int_field("-9223372036854775808", "seq")?
+    stage2_expect(max_int == 9223372036854775807 and min_int == -9223372036854775808, "int64 endpoints")?
+    expect_parse_error("9223372036854775807|0|200|1", "E_SEQUENCE")?
+    expect_parse_error("-9223372036854775808|0|200|1", "E_SEQUENCE")?
+    expect_parse_error("9223372036854775808|0|200|1", "E_NUMBER:seq")?
+    expect_parse_error("-9223372036854775809|0|200|1", "E_NUMBER:seq")?
+    expect_parse_error("1|9223372036854775808|200|1", "E_NUMBER:service_id")?
+    expect_parse_error("1|0|9223372036854775808|1", "E_NUMBER:status_code")?
+    let lower = parse_log_line("1|0|100|0")?
+    let upper = parse_log_line("1000000000|7|599|60000")?
+    stage2_expect(lower.latency_ms == 0.0 and upper.latency_ms == 60000.0, "inclusive endpoints")?
+    let whitespace = parse_log_line(" \t+9 | 1\t| 200 | 2.25 \r")?
+    stage2_expect(whitespace.seq == 9 and whitespace.latency_ms == 2.25, "field trim")?
+    let unicode_space = parse_log_line("　9　|　1　|　200　|　2.25　")?
+    stage2_expect(unicode_space.seq == 9, "Unicode trim")?
+    let exponent = parse_log_line("9|1|200|2.5e2")?
+    let negative_zero = parse_log_line("9|1|200|-0.0")?
+    stage2_expect(exponent.latency_ms == 250.0 and negative_zero.latency_ms == 0.0, "exponent and negative zero")?
+    let crlf_lines = split("9|1|200|2.25\r\n10|2|503|500\r\n", "\n")
+    let crlf_first = parse_log_line(crlf_lines[0])?
+    let crlf_second = parse_log_line(crlf_lines[1])?
+    stage2_expect(crlf_first.seq == 9 and crlf_second.seq == 10 and crlf_lines[2] == "", "CRLF splitting")?
+    # Multiple problems must return only the first error in contract order.
+    expect_parse_error("bad|bad|bad", "E_FORMAT")?
+    expect_parse_error("0|bad|bad|NaN", "E_SEQUENCE")?
+    expect_parse_error("bad|8|600|NaN", "E_NUMBER:seq")?
+    expect_parse_error("1|8|bad|NaN", "E_SERVICE")?
+    expect_parse_error("1|bad|600|NaN", "E_NUMBER:service_id")?
+    expect_parse_error("1|0|600|NaN", "E_STATUS")?
+    expect_parse_error("1|0|bad|-1", "E_NUMBER:status_code")?
+    println("PASS parser boundaries: format trim CRLF NaN Inf int64 ranges precedence")
+    return Ok()
+}
+
+def check_generator_boundaries() -> Result<void, str> {
+    let negative = generate_logs("app/data/stage2-invalid-count.log", -1, false)
+    let too_large = generate_logs("app/data/stage2-invalid-count.log", 1000000001, false)
+    stage2_expect(negative.is_err() and too_large.is_err(), "invalid generation counts")?
+    stage2_expect(negative.unwrap_err() == "E_COUNT:range_0_1000000000", "count code")?
+    generate_logs("app/data/stage2-empty.log", 0, false)?
+    let empty = read_file("app/data/stage2-empty.log")?
+    stage2_expect(empty == "", "zero lines yields empty file")?
+    let bad_path = generate_logs("app/data", 1, false)
+    stage2_expect(bad_path.is_err(), "write error propagated")?
+    # Exercise random fields in both backends; only invariant results are printed.
+    generate_logs("app/data/stage2-random.log", 1000, true)?
+    check_fixture("app/data/stage2-random.log", 1000, false)?
+    stage2_expect(generate_log_line(4000, false) == "4000|0|503|0", "formula wraps at 4000")?
+    stage2_expect(generate_log_line(4011, false) == "4011|3|404|2.75", "formula after wrap")?
+    println("PASS generator: zero invalid count write error random fields formula wrap")
+    return Ok()
+}
+
+def run_stage2_tests() -> Result<void, str> {
+    check_parse_boundaries()?
+    check_fixture("app/data/sample_1k.log", 1000, true)?
+    check_generator_boundaries()?
+    return Ok()
+}
+
+run_stage2_tests().unwrap()
+println("STAGE2_TESTS_OK")
