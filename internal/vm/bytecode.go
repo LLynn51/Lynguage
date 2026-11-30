@@ -1,3 +1,4 @@
+// bytecode.go 定义栈式虚拟机的指令集、字节码结构和运行时元数据。
 // vm 将经过类型检查的 Lynguage 程序编译成字节码，并通过栈式虚拟机执行。
 package vm
 
@@ -6,8 +7,7 @@ import "lynguage/internal/lexer"
 // Opcode 表示一条栈式虚拟机指令。
 type Opcode uint8
 
-// 指令按操作数来源分组。加载和存储使用槽位，跳转使用当前函数内的
-// 指令下标，构造和调用使用当前函数的元数据表下标。
+// 指令按操作数来源分组。加载和存储使用槽位，跳转使用当前函数内的指令下标，构造和调用使用当前函数的元数据表下标。
 const (
 	// 常量、变量和栈操作。
 	OP_CONST Opcode = iota
@@ -54,6 +54,8 @@ const (
 	// 构造结果、展开成功值或传播错误，以及结束当前调用帧。
 	OP_MAKE_RESULT
 	OP_TRY
+	OP_CATCH_PUSH
+	OP_CATCH_POP
 	OP_RETURN
 )
 
@@ -77,7 +79,14 @@ type function struct {
 	constants    []any
 	calls        []callSite
 	constructors []constructor
+	exceptions   []exceptionSite
 	locals       int
+}
+
+// exceptionSite 记录 catch 入口及其隐式错误字符串局部槽位。
+type exceptionSite struct {
+	target int
+	local  int
 }
 
 // structure 保存结构体名和声明顺序的字段名。运行时实例按相同顺序存放字段值。
