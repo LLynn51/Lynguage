@@ -1,4 +1,5 @@
-(* Lynguage Phase 1
+(* Lynguage 当前语法与语义
+   本文件记录当前实现使用的词法、语法、静态语义和运行时语义。
    单引号和双引号内是字面终结符，NL 中的 \r 与 \n 分别代表 CR 与 LF。
    逗号表示连接，竖线表示选择，方括号表示可选，大括号表示重复零次或多次。
    ? ... ? 表示需要按文字规则判断的终结符。
@@ -14,7 +15,7 @@ letter          = ? Unicode 通用类别 L 的标量值 ? ;
 decimal-digit   = ? Unicode 通用类别 Nd 的标量值 ? ;
 identifier      = (letter | "_"), { letter | decimal-digit | "_" } ;
 keyword         = "def" | "let" | "const" | "struct"
-                | "if" | "elif" | "else" | "while" | "return"
+                | "if" | "elif" | "else" | "while" | "try" | "catch" | "return"
                 | "true" | "false" | "and" | "or" | "not" ;
 digit           = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
 digits          = digit, { digit } ;
@@ -60,12 +61,13 @@ type-arguments  = "<", { NL }, type-ref,
                   [ { NL }, "," ], { NL }, ">" ;
 
 block           = "{", { NL }, [ statement, { nls, statement }, { NL } ], "}" ;
-statement       = binding | if-stmt | while-stmt | return-stmt | expr-stmt ;
+statement       = binding | if-stmt | while-stmt | try-catch-stmt | return-stmt | expr-stmt ;
 binding         = ("let" | "const"), identifier, [ ":", type-ref ], "=", expression ;
 if-stmt         = "if", expression, block,
                   { { NL }, "elif", expression, block },
                   [ { NL }, "else", block ] ;
 while-stmt      = "while", expression, block ;
+try-catch-stmt  = "try", block, { NL }, "catch", "(", identifier, ")", block ;
 return-stmt     = "return", [ expression ] ;
 expr-stmt       = expression, [ "=", expression ] ;
 
@@ -97,7 +99,8 @@ primary         = identifier | integer | float | string | "true" | "false"
        产生式显式标记 NL 的位置换行。其他位置用 NL 分隔同一列表内的
        语句、顶层项目或字段。最后一项可直接接块结束符或 EOF。
        if 分支后只有在下一个非 NL 记号为 elif 或 else 时才消耗分隔换行
-       来继续同一个 if。块可以为空。分号没有语法含义，也不是合法记号。
+       来继续同一个 if。try 主体后的 catch 可以同行，也可以另起一行。
+       块可以为空。分号没有语法含义，也不是合法记号。
 
    P2. 在表达式中，只有当 < 紧接标识符或成员选择的末尾，而且从 < 开始
        能匹配完整的 type-arguments 并紧随调用的开括号时，才优先识别
@@ -115,7 +118,7 @@ primary         = identifier | integer | float | string | "true" | "false"
        均可有尾逗号，且不可混写。
 *)
 
-(* 静态语义
+(* 语义规则
 
    S1. 结构体、函数、方法签名在分析函数体或顶层语句前登记，允许向前
        引用和递归。绑定按块形成词法作用域，同一作用域禁止同名声明。
@@ -201,4 +204,10 @@ primary         = identifier | integer | float | string | "true" | "false"
         现有元素并将容量翻倍。容量为零时从一开始。结构体引用、切片
         底层数据等托管对象由 Go 宿主 GC 回收。VM 和 Go 转译模式共享
         以上语言行为。
+
+   S11. try 主体执行期间发生的运行时错误由紧邻的 catch 分支捕获。
+        catch (name) 把不含源码位置的错误消息作为只读 str 绑定 name，
+        该名称只在 catch 主体内可见。异常可以跨函数或方法调用传播，
+        嵌套处理器总是由最内层开始匹配。catch 主体中新产生的异常继续
+        向外传播。Result 的 Err 是普通值，不属于 try/catch 异常。
 *)
