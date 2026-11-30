@@ -1,0 +1,15 @@
+struct Box<T> {
+    value: T
+}
+
+def identity<T>(value: T) -> T {
+    return value
+}
+
+def (const self: Box<T>) get() -> T {
+    return self.value
+}
+
+let number_box = Box(value: identity(7))
+let text_box = Box(value: identity<str>("generic"))
+println(number_box.get(), text_box.get())

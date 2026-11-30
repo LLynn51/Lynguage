@@ -1,0 +1,19 @@
+let index = 0
+let total = 0
+
+while index < 6 {
+    if index % 3 == 0 {
+        total = total + index
+    } elif index % 3 == 1 {
+        total = total + 10
+    } else {
+        total = total + 100
+    }
+    index = index + 1
+}
+
+if total > 200 {
+    println("large", total)
+} else {
+    println("small", total)
+}

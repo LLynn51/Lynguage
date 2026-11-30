@@ -1,0 +1,5 @@
+def square(value: int) -> int {
+    return value * value
+}
+
+println(square("four"))

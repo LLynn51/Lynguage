@@ -1,0 +1,18 @@
+def add(left: int, right: int) -> int {
+    return left + right
+}
+
+def factorial(value: int) -> int {
+    if value <= 1 {
+        return 1
+    }
+    return value * factorial(value - 1)
+}
+
+def announce(value: str) -> void {
+    println("message", value)
+}
+
+println("sum", add(2, 3))
+println("factorial", factorial(6))
+announce("done")

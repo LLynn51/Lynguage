@@ -1,0 +1,39 @@
+def divide() -> int {
+    return 10 / 0
+}
+
+def fallback() -> int {
+    try {
+        return divide()
+    } catch (error) {
+        println("caught in function", error)
+        return 42
+    }
+}
+
+println("fallback", fallback())
+
+try {
+    let values = make_slice<int>(0, 1)
+    println(values[0])
+} catch (error) {
+    println("caught at top level", error)
+}
+
+try {
+    println("normal path")
+} catch (error) {
+    println("unexpected", error)
+}
+
+try {
+    try {
+        println(1 / 0)
+    } catch (inner) {
+        println("inner", inner)
+        let values = make_slice<int>(0, 0)
+        println(values[0])
+    }
+} catch (outer) {
+    println("outer", outer)
+}

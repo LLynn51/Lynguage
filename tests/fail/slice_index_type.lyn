@@ -1,0 +1,2 @@
+let values = make_slice<int>(1, 1)
+println(values[true])

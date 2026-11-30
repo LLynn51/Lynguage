@@ -1,0 +1,7 @@
+let numbers = make_slice<int>(3, 5)
+println(numbers, len(numbers), cap(numbers))
+
+numbers[0] = 4
+numbers[1] = 5
+numbers[2] = numbers[0] + numbers[1]
+println(numbers, numbers[2])

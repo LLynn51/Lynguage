@@ -164,7 +164,9 @@ func runCLI(t *testing.T, sourcePath string, transpile bool) commandResult {
 	}
 	args = append(args, sourcePath)
 	command := exec.CommandContext(ctx, lynguageCLI, args...)
-	command.Dir = repositoryRoot
+	// 每个后端使用独立工作目录，让相对路径文件 I/O 可测试且不会污染仓库，
+	// 也避免 VM 运行留下的文件影响转译模式。
+	command.Dir = t.TempDir()
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr

@@ -1,0 +1,9 @@
+let integer = 42
+let narrow_integer: int32 = -7
+let decimal = 3.5
+let narrow_decimal: float32 = 1.25
+let text = "Lynguage"
+let enabled = true
+
+println(integer, narrow_integer, decimal, narrow_decimal)
+println(text + "语言", enabled, not enabled)

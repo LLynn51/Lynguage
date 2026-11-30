@@ -1,8 +1,19 @@
 let values = make_slice<int>(0, 1)
 println(len(values), cap(values))
+
 values = append(values, 10)
-println(len(values), cap(values))
-values = append(values, 20)
-println(len(values), cap(values))
-values = append(values, 30)
+let old_header = values
 println(len(values), cap(values), values)
+
+values = append(values, 20)
+println(len(old_header), cap(old_header), old_header)
+println(len(values), cap(values), values)
+
+let alias = values
+alias[0] = 99
+println(values, alias)
+
+let grown = append(values, 30)
+grown[0] = 7
+println(len(values), cap(values), values)
+println(len(grown), cap(grown), grown)

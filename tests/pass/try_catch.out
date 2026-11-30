@@ -1,0 +1,6 @@
+caught in function integer division by zero
+fallback 42
+caught at top level slice index 0 out of range for length 0
+normal path
+inner integer division by zero
+outer slice index 0 out of range for length 0

@@ -1,0 +1,7 @@
+def round_trip() -> Result<str, str> {
+    write_file("message.txt", "你好, Lynguage")?
+    return read_file("message.txt")
+}
+
+println("console output", 3)
+println(round_trip())

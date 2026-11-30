@@ -1,0 +1,17 @@
+struct Point {
+    x: int
+    y: int
+}
+
+struct Rectangle {
+    top_left: Point
+    bottom_right: Point
+}
+
+let area = Rectangle(
+    top_left: Point(x: 1, y: 2),
+    bottom_right: Point(x: 6, y: 8),
+)
+println(area.top_left.x, area.top_left.y)
+area.bottom_right.x = 10
+println(area.bottom_right.x, area.bottom_right.y)

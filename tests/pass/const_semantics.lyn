@@ -1,0 +1,11 @@
+struct Counter {
+    value: int
+}
+
+const LIMIT = 3
+let counter = Counter(value: 1)
+const view = counter
+
+println(LIMIT, view.value)
+counter.value = 5
+println(view.value)
