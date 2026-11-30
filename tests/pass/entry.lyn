@@ -1,0 +1,25 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let zero = make_slice<Entry<int,str>>(1,1)[0]
+check("scalar zero", zero.key == 0 and zero.value == "")
+let nested = make_slice<Entry<Option<int>,Result<int,str>>>(1,1)[0]
+check("nested zero", nested.key.is_none() and nested.value.is_err() and nested.value.unwrap_err() == "")
+let map_value = make_map<str,int>()
+map_value.set("a", 1)
+let entry = map_value.entries()[0]
+const readonly = entry
+map_value.set("a", 9)
+check("value snapshot", entry.key == "a" and entry.value == 1 and readonly.value == 1)
+struct Box { value: int }
+let boxes = make_map<int,Box>()
+boxes.set(1, Box(value: 3))
+let snapshot = boxes.entries()[0]
+snapshot.value.value = 8
+check("shared payload", boxes.get(1).unwrap().value == 8)
+let tree = make_ordered_map<int,str>()
+tree.set(2, "two")
+check("ordered entry", tree.first().unwrap().key == 2 and tree.first().unwrap().value == "two")
+let trie = make_trie<int>()
+trie.set("猫", 7)
+check("trie entry", trie.entries()[0].key == "猫" and trie.entries()[0].value == 7)
+check("format", to_str(entry) == "Entry{key: a, value: 1}")
+println("Entry OK")

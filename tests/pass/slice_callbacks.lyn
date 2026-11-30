@@ -1,0 +1,40 @@
+# Slice higher-order functions: named/generic callbacks, stability and exceptions.
+def twice(value: int) -> int { return value * 2 }
+def positive(value: int) -> bool { return value > 0 }
+def sum(acc: int, value: int) -> int { return acc + value }
+def descending(a: int, b: int) -> bool { return a > b }
+def identity<T>(value: T) -> T { return value }
+def singleton<T>(value: T) -> Slice<T> { return append(make_slice<T>(0,0), value) }
+def broken(value: int) -> int { return value / 0 }
+def guarded(value: int) -> int {
+    try { return value / 0 } catch (error) { return value + 1 }
+}
+def nested(value: int) -> int {
+    return reduce(map(append(make_slice<int>(0,0), value), twice), 0, sum)
+}
+let numbers = make_slice<int>(0,0)
+numbers = append(numbers, 3)
+numbers = append(numbers, -1)
+numbers = append(numbers, 2)
+println(map(numbers, twice), filter(numbers, positive), reduce(numbers, 0, sum))
+println(map(numbers, identity), map(numbers, singleton), map(numbers, nested))
+sort_by(numbers, descending)
+println(numbers)
+println(map(numbers, guarded))
+try { println(map(numbers, broken)) } catch (error) { println(error) }
+println(numbers, map(numbers, twice))
+println(map(make_slice<int>(0,0), twice), filter(make_slice<int>(0,0), positive), reduce(make_slice<int>(0,0), 5, sum))
+
+struct Person { name: str
+    age: int }
+def younger(a: Person, b: Person) -> bool { return a.age < b.age }
+let people = make_slice<Person>(0,0)
+people = append(people, Person(name: "a", age: 3))
+people = append(people, Person(name: "b", age: 1))
+people = append(people, Person(name: "c", age: 3))
+sort_by(people, younger)
+println(people)
+
+def broken_compare(a: int, b: int) -> bool { return a / 0 < b }
+try { sort_by(numbers, broken_compare) } catch (error) { println(error) }
+println(numbers)

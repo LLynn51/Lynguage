@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"lynguage/internal/lexer"
+	"lynguage/internal/stdlib"
 )
 
 // SliceHeader 按值复制头部并共享底层存储。Data 包含 Cap 个槽位，只有前 Len 项可访问。
@@ -153,7 +154,10 @@ func Run(program *Program, output io.Writer) error {
 		// 先推进指令位置，跳转才能覆盖它，函数返回后调用方也能从下一条继续。
 		f.ip++
 		if err := m.step(f, ins); err != nil {
-			failure := &RuntimeError{Span: ins.Span, Message: err.Error()}
+			failure, ok := err.(*RuntimeError)
+			if !ok {
+				failure = &RuntimeError{Span: ins.Span, Message: err.Error()}
+			}
 			if m.handle(failure) {
 				continue
 			}
@@ -238,6 +242,9 @@ func (z zeroValue) resolve(params []any) any {
 		// Result 本身的零态是失败，其载荷取错误类型的零值。
 		return Result{Value: z.failure.resolve(params)}
 	default:
+		if e, ok := z.value.(entryZero); ok {
+			return stdlib.StdEntry{Key: e.key.resolve(params), Value: e.value.resolve(params)}
+		}
 		return z.value
 	}
 }
@@ -359,7 +366,17 @@ func (m *machine) field(op Opcode, slot int) error {
 	if op == OP_SET_FIELD {
 		value = m.pop()
 	}
-	obj := m.pop().(*structValue)
+	raw := m.pop()
+	if slot < 0 {
+		entry := raw.(stdlib.StdEntry)
+		if slot == -1 {
+			m.push(entry.Key)
+		} else {
+			m.push(entry.Value)
+		}
+		return nil
+	}
+	obj := raw.(*structValue)
 	if obj == nil {
 		return fmt.Errorf("field access on nil struct reference")
 	}
@@ -426,11 +443,14 @@ func (m *machine) call(f *frame, op Opcode, site callSite) error {
 
 // builtin 执行指定的内置函数，返回脚本值或需要中止 VM 的运行时错误。
 func (m *machine) builtin(target builtin, args, zeros []any) (any, error) {
+	if name := stdlib.Name(int(target)); name != "" {
+		return m.stdBuiltin(name, args)
+	}
 	switch target {
 	case builtinPrintln:
 		// 先按语言格式组装整行，再一次写到调用方指定的输出流。
 		var line strings.Builder
-		seen := make(map[*structValue]bool)
+		seen := make(map[any]bool)
 		for i, value := range args {
 			if i != 0 {
 				line.WriteByte(' ')
@@ -482,7 +502,10 @@ func (m *machine) builtin(target builtin, args, zeros []any) (any, error) {
 }
 
 // formatValue 按 Lynguage 的输出形式写入一个值，并递归展开聚合值。
-func formatValue(out *strings.Builder, value any, seen map[*structValue]bool) {
+func formatValue(out *strings.Builder, value any, seen map[any]bool) {
+	if stdlib.StdFormat(out, value, seen, formatValue) {
+		return
+	}
 	switch value := value.(type) {
 	case SliceHeader:
 		// 切片只显示当前头部可访问的元素。

@@ -126,6 +126,9 @@ func (g *generator) zeroValue(typ *ast.TypeRef) string {
 		return param
 	}
 	// 擦除后的 Result 载荷是 any，需要显式恢复失败载荷的具体类型。
+	if typ.Name.Text == "Entry" {
+		return "lynEntry[any,any]{Key:" + g.zeroValue(typ.Args[0]) + ",Value:" + g.zeroValue(typ.Args[1]) + "}"
+	}
 	if typ.Name.Text == "Result" {
 		return "lynErr[any, any](" + g.zeroValue(typ.Args[1]) + ")"
 	}

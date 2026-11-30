@@ -1,0 +1,45 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let values = make_map<str,int>()
+check("empty", len(values) == 0 and is_empty(values) and len(values.keys()) == 0 and len(values.values()) == 0 and len(values.entries()) == 0)
+check("missing", not values.contains("x") and values.get("x").is_none() and values.remove("x").is_none())
+values.set("b", 2)
+values.set("a", 1)
+values.set("b", 3)
+check("overwrite order", len(values) == 2 and to_str(values.keys()) == "[b a]" and to_str(values.values()) == "[3 1]")
+check("remove", values.remove("b").unwrap() == 3 and not values.contains("b"))
+values.set("b", 4)
+values.set("", 5)
+values.set("猫", 6)
+check("reinsert and Unicode", to_str(values.keys()) == "[a b  猫]" and values.get("").unwrap() == 5 and values.get("猫").unwrap() == 6)
+let keys = values.keys()
+keys[0] = "changed"
+check("independent snapshot", values.contains("a") and not values.contains("changed"))
+let snapshot = values.entries()
+let alias = values
+alias.set("a", 9)
+check("alias", values.get("a").unwrap() == 9 and snapshot[0].value == 1)
+values.clear()
+check("clear alias", is_empty(alias) and len(values) == 0)
+values.set("reuse", 7)
+check("reuse", alias.get("reuse").unwrap() == 7)
+let flags = make_map<bool,str>()
+flags.set(false, "f")
+flags.set(true, "t")
+check("bool keys", flags.get(false).unwrap() == "f" and len(flags) == 2)
+let narrow = make_map<int32,str>()
+narrow.set(-2147483648, "min")
+check("int32 keys", narrow.get(-2147483648).unwrap() == "min")
+let many = make_map<int,int>()
+let index = 0
+while index < 200 {
+    many.set(index, index * 2)
+    if index >= 10 { many.remove(index - 10) }
+    index = index + 1
+}
+check("churn", len(many) == 10 and many.keys()[0] == 190 and many.keys()[9] == 199 and many.get(199).unwrap() == 398)
+let nil_map = make_slice<Map<int,int>>(1,1)[0]
+try { nil_map.get(0)
+    check("missing nil exception", false) } catch (error) { check("nil exception", error == "operation on nil collection reference") }
+try { len(nil_map)
+    check("missing nil length exception", false) } catch (error) { check("nil length", error == "operation on nil collection reference") }
+println("Map OK")

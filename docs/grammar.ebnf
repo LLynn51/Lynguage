@@ -139,13 +139,15 @@ primary         = identifier | integer | float | string | "true" | "false"
 
    S3. 类型名须解析到预置类型、结构体或当前作用域的类型形参。使用
        泛型类型时，类型实参数量必须与声明一致。Slice 有一个类型实参，
-       Result 有两个。声明内的类型形参名称必须唯一。泛型调用可显式
+       Result 有两个。Option、Set、OrderedSet、Deque、PriorityQueue、
+       Trie 各有一个，Entry、Map、OrderedMap 各有两个，BitSet 和
+       UnionFind 不接受类型实参。声明内的类型形参名称必须唯一。泛型调用可显式
        提供完整的实参列表，或者根据位置实参、结构体字段初始值和期望
        返回类型统一求解。所有形参都必须得到唯一且一致的类型。
 
    S4. 字段和参数须标注可存储的类型。绑定须有初始值，省略类型时从
        初始值推断。赋值要求左右类型相同。const 声明和 const 接收者
-       禁止对该绑定本身、直接字段赋值，也禁止直接调用该结构体上的
+       禁止对该绑定本身、直接字段赋值，也禁止直接调用该接收者上的
        可变接收者方法。判断直接接收者时忽略圆括号。别名、嵌套对象和
        切片元素保持各自的可变性。普通 let、参数和无 const 的接收者
        是可变绑定。
@@ -157,7 +159,8 @@ primary         = identifier | integer | float | string | "true" | "false"
        裸标识符，按位置在方法签名及方法体中引入类型形参。方法自己的
        类型形参不能与接收者引入的名称重复。普通函数和方法通过位置
        实参调用。函数名、类型名和方法选择仅可在各自适用的调用或类型
-       位置使用，字段选择可作为值使用。
+       位置使用，字段选择可作为值使用。map、filter、reduce、sort_by
+       的回调参数位置额外允许具名用户函数，并可推断其泛型实参。
 
    S6. if、elif、while 的条件类型必须为 bool。and、or、not 只适用
        于 bool，and 和 or 从左到右短路求值。数字的单目 + 和 - 保持
@@ -190,6 +193,53 @@ primary         = identifier | integer | float | string | "true" | "false"
        read_file(path: str) -> Result<str, str>
        write_file(path: str, data: str) -> Result<void, str>
 
+       Some<T>(value: T) -> Option<T>
+       None<T>() -> Option<T>
+       make_map<K,V>() -> Map<K,V>
+       make_set<T>() -> Set<T>
+       make_ordered_map<K,V>() -> OrderedMap<K,V>
+       make_ordered_set<T>() -> OrderedSet<T>
+       make_deque<T>() -> Deque<T>
+       make_min_priority_queue<T>() -> PriorityQueue<T>
+       make_max_priority_queue<T>() -> PriorityQueue<T>
+       make_bitset(size: int) -> BitSet
+       make_union_find(size: int) -> UnionFind
+       make_trie<V>() -> Trie<V>
+       slice<T>(values: Slice<T>, start: int, end: int) -> Slice<T>
+       clone<T>(values: Slice<T>) -> Slice<T>
+       extend<T>(values: Slice<T>, other: Slice<T>) -> Slice<T>
+       insert<T>(values: Slice<T>, index: int, value: T) -> Slice<T>
+       remove_at<T>(values: Slice<T>, index: int) -> Slice<T>
+       pop<T>(values: Slice<T>) -> Slice<T>
+       reverse<T>(values: Slice<T>) -> void
+       sort<T>(values: Slice<T>) -> void
+       contains<T>(values: Slice<T>, value: T) -> bool
+       index_of<T>(values: Slice<T>, value: T) -> Option<int>
+       binary_search<T>(values: Slice<T>, value: T) -> Option<int>
+       min<T>(values: Slice<T>) -> Option<T>
+       max<T>(values: Slice<T>) -> Option<T>
+       byte_len(value: str) -> int
+       char_len(value: str) -> int
+       substring(value: str, start: int, end: int) -> str
+       split(value: str, separator: str) -> Slice<str>
+       join(values: Slice<str>, separator: str) -> str
+       trim(value: str) -> str
+       replace(value: str, old: str, new: str) -> str
+       starts_with(value: str, prefix: str) -> bool
+       ends_with(value: str, suffix: str) -> bool
+       to_str<T>(value: T) -> str
+       parse_int(value: str) -> Result<int,str>
+       parse_float(value: str) -> Result<float,str>
+
+       map<T,U>(values: Slice<T>, transform: Callback<T,U>) -> Slice<U>
+       filter<T>(values: Slice<T>, predicate: Callback<T,bool>) -> Slice<T>
+       reduce<T,A>(values: Slice<T>, initial: A, combine: Callback<A,T,A>) -> A
+       sort_by<T>(values: Slice<T>, less: Callback<T,T,bool>) -> void
+
+       Callback<A,...,R> 仅为本规范的签名记法，表示参数类型为 A,...、
+       返回类型为 R 的具名用户函数，不是可声明的语言类型。容器方法及
+       同名全局查询函数的签名见语言手册 manual.md 的各类型章节。
+
        rand_int 在 [0, upper) 中取值，upper 须为正。clock_ns 返回距
        Unix 纪元的纳秒数。read_file 读取 UTF-8 文本，write_file 创建
        或覆盖 UTF-8 文本文件。I/O 失败或读到无效 UTF-8 时返回 Err(str)。
@@ -210,4 +260,46 @@ primary         = identifier | integer | float | string | "true" | "false"
         该名称只在 catch 主体内可见。异常可以跨函数或方法调用传播，
         嵌套处理器总是由最内层开始匹配。catch 主体中新产生的异常继续
         向外传播。Result 的 Err 是普通值，不属于 try/catch 异常。
+
+   S12. 其他预置类型：Option<T>、Entry<K,V>、Map<K,V>、Set<T>、
+        OrderedMap<K,V>、OrderedSet<T>、Deque<T>、PriorityQueue<T>、
+        BitSet、UnionFind、Trie<V>。这些名称及扩展全局函数名称占用顶层
+        名字，不新增词法关键字。完整方法签名和语义见 manual.md。
+        Entry 的 key、value 字段只读，Option 零值为 None；Entry 字段
+        分别取零值，其他新增集合零值为空引用，方法调用及 len/is_empty
+        对空引用产生运行时异常。集合是共享引用，沿用浅 const 规则。
+
+        Map 的键及 Set 的元素限于整数、bool、str；有序容器、sort、
+        binary_search、min、max 限于数值或 str。contains/index_of
+        的切片元素限于数值、bool、str。约束沿泛型调用传播，最终在具体
+        实例上检查。快照返回独立切片，但载荷的引用和切片存储保持共享。
+
+        len 额外支持 str 和新增集合，is_empty 支持相同输入。str 的
+        len/char_len/substring 使用 Unicode 码点；byte_len 使用 UTF-8
+        字节。BitSet 的 len 为固定位数，is_empty 判断是否全部清零。
+        Option/Result 支持状态查询及 unwrap/unwrap_or；Result 额外
+        支持 unwrap_err。查询和提取同时提供方法及接收者在首位的全局函数。
+
+        map/filter/reduce/sort_by 的回调须直接引用具名用户函数；不
+        接受方法、内置函数、变量或闭包。回调类型与参数及返回值统一求解。
+        回调异常保留原始源码位置，按正常 try/catch 规则处理。
+
+        Map/Set 快照按插入顺序排列；覆盖不移动位置，删除后重插置于末尾。
+        有序容器快照升序，range 使用半开区间 [start,end)。浮点有序比较
+        将所有 NaN 视为同一个键并排在最前；正负零相同。PriorityQueue
+        的相同优先级保持入队顺序，clear 保留最大/最小方向。BitSet
+        clear 保留位数；集合运算要求相同位数，返回新容器。Trie 允许
+        空键，按 Unicode 码点组织，键快照按字典序排列；空树的任何
+        starts_with 查询为 false。
+
+        slice 返回共享存储视图，clone 为独立浅复制。extend、insert、
+        remove_at、pop 返回更新的切片头；reverse、sort、sort_by
+        原地修改元素。index_of/binary_search 返回首个匹配下标的 Option，
+        无匹配为 None；min/max 对空切片返回 None。回调读取输入浅快照，
+        sort_by 只在比较成功后写回，但回调自身的副作用不撤销。
+
+        parse_int 解析十进制 64 位整数，parse_float 解析 64 位浮点数；
+        不自动去空白，失败或溢出返回 Err(str)。文件和解析返回的 Err
+        不触发 catch。无值 unwrap、Ok 的 unwrap_err、空切片 pop、
+        非法子串/切片范围、容器索引越界和 BitSet 位数不匹配产生运行时异常。
 *)

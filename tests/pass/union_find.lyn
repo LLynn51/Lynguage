@@ -1,0 +1,33 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let empty = make_union_find(0)
+check("empty", len(empty) == 0 and is_empty(empty))
+let groups = make_union_find(8)
+check("initial", len(groups) == 8 and not is_empty(groups) and groups.find(3) == 3 and groups.component_size(3) == 1 and not groups.connected(1,2))
+check("self union", not groups.union(3,3) and groups.connected(3,3))
+check("merges", groups.union(0,1) and groups.union(2,3) and groups.union(1,3) and not groups.union(0,2))
+check("transitive", groups.connected(0,3) and groups.find(0) == groups.find(2) and groups.component_size(1) == 4 and not groups.connected(0,7))
+let alias = groups
+alias.union(4,5)
+alias.union(5,6)
+alias.union(6,7)
+check("separate components", groups.component_size(7) == 4 and not groups.connected(0,7))
+groups.union(0,7)
+check("all connected", groups.component_size(5) == 8 and groups.connected(0,7) and len(groups) == 8)
+let index = 0
+while index < 8 { check("representatives", groups.find(index) == groups.find(0))
+    index = index + 1 }
+try { empty.find(0)
+    check("missing empty exception", false) } catch (error) { check("empty bound", error == "index 0 out of range for length 0") }
+try { groups.find(-1)
+    check("missing find exception", false) } catch (error) { check("find bound", error == "index -1 out of range for length 8") }
+try { groups.component_size(8)
+    check("missing size exception", false) } catch (error) { check("component bound", error == "index 8 out of range for length 8") }
+try { groups.union(0,8)
+    check("missing union exception", false) } catch (error) { check("union bound", error == "index 8 out of range for length 8") }
+try { groups.connected(-1,0)
+    check("missing connected exception", false) } catch (error) { check("connected bound", error == "index -1 out of range for length 8") }
+try { make_union_find(-1)
+    check("missing negative exception", false) } catch (error) { check("negative size", error == "invalid collection size -1") }
+try { make_slice<UnionFind>(1,1)[0].find(0)
+    check("missing nil exception", false) } catch (error) { check("nil reference", error == "operation on nil collection reference") }
+println("UnionFind OK")

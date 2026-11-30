@@ -15,7 +15,7 @@ import (
 
 // TestCommandStreams 验证 VM 和源码导出命令的标准输出，以及帮助和参数错误的退出码。
 func TestCommandStreams(t *testing.T) {
-	script := filepath.Join("..", "..", "app", "example", "phase3.lyn")
+	script := filepath.Join("..", "..", "tests", "testdata", "phase3.lyn")
 	// 使用同一脚本覆盖默认 VM 和 emit-go，同时比较帮助与错误的输出流。
 	tests := []struct {
 		name       string

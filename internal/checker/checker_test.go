@@ -199,21 +199,21 @@ f(true)
 }
 
 func TestCheckConstAllowsAliasNestedAndIndexedMutation(t *testing.T) {
-	checkBindings(t, `struct Entry {
+	checkBindings(t, `struct Record {
     value: int
 }
 struct Holder {
-    entry: Entry
+    entry: Record
 }
-def (self: Entry) set(value: int) -> void { self.value = value }
-def (const self: Entry) read() -> int { return self.value }
-const holder = Holder(entry: Entry(value: 1))
+def (self: Record) set(value: int) -> void { self.value = value }
+def (const self: Record) read() -> int { return self.value }
+const holder = Holder(entry: Record(value: 1))
 holder.entry.value = 2
 holder.entry.set(3)
 const view = holder.entry
 let alias = view
 alias.value = 4
-const items = make_slice<Entry>(1, 1)
+const items = make_slice<Record>(1, 1)
 items[0] = alias
 items[0].value = 5
 const readBack = (view).read()
@@ -221,7 +221,7 @@ if true {
     let view = alias
     view.set(6)
 }
-`, map[string]string{"holder": "Holder", "alias": "Entry", "items": "Slice<Entry>", "readBack": "int"})
+`, map[string]string{"holder": "Holder", "alias": "Record", "items": "Slice<Record>", "readBack": "int"})
 }
 
 type invalidProgram struct {
@@ -250,16 +250,16 @@ func checkErrors(t *testing.T, cases []invalidProgram) {
 }
 
 func TestCheckRejectsConstMutation(t *testing.T) {
-	const entry = "struct Entry { value: int }\n"
-	const atTop = entry + "const x = Entry(value: 1)\n"
-	const inReceiver = entry + "def (const self: Entry) update() -> void {\n"
+	const entry = "struct Record { value: int }\n"
+	const atTop = entry + "const x = Record(value: 1)\n"
+	const inReceiver = entry + "def (const self: Record) update() -> void {\n"
 	checkErrors(t, []invalidProgram{
 		{name: "binding", source: "const x = 1\nx = 2", message: `cannot assign to const binding "x"`, line: 2, column: 1},
 		{name: "field", source: atTop + "(x).value = 2", message: `field "value" of const binding "x"`, line: 3},
-		{name: "receiver", source: inReceiver + "    self = Entry(value: 2)\n}", message: `cannot assign to const binding "self"`, line: 3},
+		{name: "receiver", source: inReceiver + "    self = Record(value: 2)\n}", message: `cannot assign to const binding "self"`, line: 3},
 		{name: "receiver field", source: inReceiver + "    self.value = 2\n}", message: `field "value" of const binding "self"`, line: 3},
-		{name: "receiver calling mutable method", source: inReceiver + "    (self).set(2)\n}\ndef (s: Entry) set(n: int) -> void { s.value = n }", message: `mutable method "set" on const binding "self"`, line: 3},
-		{name: "const binding calling mutable method", source: atTop + "x.set(2)\ndef (s: Entry) set(n: int) -> void { s.value = n }", message: `mutable method "set" on const binding "x"`, line: 3},
+		{name: "receiver calling mutable method", source: inReceiver + "    (self).set(2)\n}\ndef (s: Record) set(n: int) -> void { s.value = n }", message: `mutable method "set" on const binding "self"`, line: 3},
+		{name: "const binding calling mutable method", source: atTop + "x.set(2)\ndef (s: Record) set(n: int) -> void { s.value = n }", message: `mutable method "set" on const binding "x"`, line: 3},
 	})
 }
 
@@ -349,7 +349,7 @@ func TestCheckLeavesASTUnannotatedOnError(t *testing.T) {
 }
 
 func TestCheckBubbleSortExample(t *testing.T) {
-	source, err := os.ReadFile("../../app/example/bubble_sort.lyn")
+	source, err := os.ReadFile("../../tests/testdata/bubble_sort.lyn")
 	if err != nil {
 		t.Fatal(err)
 	}

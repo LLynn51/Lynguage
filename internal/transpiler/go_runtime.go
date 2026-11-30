@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"math/rand"
 	"os"
 	"strconv"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -192,6 +194,7 @@ type lynPrintable interface {
 
 // lynFormatValue 输出一个值，聚合类型递归格式化，标量沿用 Go 的显示格式。
 func lynFormatValue(out *strings.Builder, seen map[any]bool, value any) {
+	if StdFormat(out, value, seen, func(out *strings.Builder, v any, path map[any]bool) { lynFormatValue(out, path, v) }) { return }
 	if printable, ok := value.(lynPrintable); ok {
 		printable.lynFormat(out, seen)
 		return
@@ -319,13 +322,9 @@ func lynWriteFile(path, data string) lynResult[lynVoid, string] {
 const goErasedRuntime = `// 擦除后的载荷仍保留实际 Go 值，并在类型确定的操作前转换回来。
 
 // lynTyped 将装箱值还原成由 Lynguage 类型检查确定的 Go 类型。
-func lynTyped[T any](value any) T { return value.(T) }
+func lynTyped[T any](value any) T { return lynStdDecode[T](value) }
 
 // lynZero 返回一个具体 Go 类型的零值，供擦除后的泛型调用传递类型信息。
-func lynZero[T any]() T {
-	var zero T
-	return zero
-}
 
 // lynMakeErasedSlice 创建切片并显式写入元素零值，保持装箱后的动态类型。
 func lynMakeErasedSlice(at lynLocation, length, capacity int64, zero any) lynSlice[any] {

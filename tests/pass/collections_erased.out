@@ -1,0 +1,7 @@
+3 Some(3)
+[] [Entry{key: 0, value: 0}]
+[3] Some([3])
+[] [Entry{key: 0, value: []}]
+[[3]] Some([[3]])
+[] [Entry{key: 0, value: []}]
+3

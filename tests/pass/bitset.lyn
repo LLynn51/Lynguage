@@ -1,0 +1,49 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let empty = make_bitset(0)
+check("zero size", len(empty) == 0 and is_empty(empty) and empty.count() == 0 and len(empty.to_slice()) == 0)
+let left = make_bitset(130)
+check("all unset", len(left) == 130 and is_empty(left) and not left.test(129))
+left.set(0)
+left.set(63)
+left.set(64)
+left.set(129)
+left.set(64)
+check("word boundaries", left.count() == 4 and left.test(0) and left.contains(63) and left.test(64) and left.test(129))
+check("indices", to_str(left.to_slice()) == "[0 63 64 129]")
+let right = make_bitset(130)
+right.set(64)
+right.set(65)
+check("union", to_str(left.union(right).to_slice()) == "[0 63 64 65 129]")
+check("intersection", to_str(left.intersection(right).to_slice()) == "[64]")
+check("difference", to_str(left.difference(right).to_slice()) == "[0 63 129]")
+check("pure operations", left.count() == 4 and right.count() == 2 and is_empty(left.difference(left)))
+left.reset(63)
+left.reset(63)
+check("reset", left.count() == 3 and not left.contains(63))
+let snapshot = left.to_slice()
+snapshot[0] = 99
+check("snapshot", left.test(0) and not left.test(99))
+let alias = left
+left.clear()
+check("clear length", is_empty(alias) and len(left) == 130 and left.count() == 0)
+alias.set(129)
+check("reuse", left.test(129))
+try { left.set(-1)
+    check("missing negative exception", false) } catch (error) { check("negative index", error == "index -1 out of range for length 130") }
+try { left.reset(130)
+    check("missing reset exception", false) } catch (error) { check("reset bound", error == "index 130 out of range for length 130") }
+try { empty.test(0)
+    check("missing empty exception", false) } catch (error) { check("empty bound", error == "index 0 out of range for length 0") }
+try { left.contains(130)
+    check("missing contains exception", false) } catch (error) { check("contains bound", error == "index 130 out of range for length 130") }
+try { left.union(empty)
+    check("missing union exception", false) } catch (error) { check("size mismatch", error == "bitset sizes must match") }
+try { left.intersection(empty)
+    check("missing intersection exception", false) } catch (error) { check("intersection size", error == "bitset sizes must match") }
+try { left.difference(empty)
+    check("missing difference exception", false) } catch (error) { check("difference size", error == "bitset sizes must match") }
+try { make_bitset(-1)
+    check("missing size exception", false) } catch (error) { check("negative size", error == "invalid collection size -1") }
+try { is_empty(make_slice<BitSet>(1,1)[0])
+    check("missing nil exception", false) } catch (error) { check("nil reference", error == "operation on nil collection reference") }
+println("BitSet OK")

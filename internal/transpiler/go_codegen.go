@@ -11,6 +11,7 @@ import (
 	"lynguage/internal/ast"
 	"lynguage/internal/checker"
 	"lynguage/internal/lexer"
+	"lynguage/internal/stdlib"
 )
 
 type methodKey struct {
@@ -100,6 +101,8 @@ func (g *generator) register(tree *ast.Program) {
 func (g *generator) generate(tree *ast.Program) {
 	// 运行时辅助函数与脚本代码放在同一文件中，系统 Go 只需标准库即可编译。
 	g.output.WriteString(goRuntime)
+	g.output.WriteString(stdlib.Source())
+	g.output.WriteString(goCollections)
 	if g.erased {
 		g.output.WriteString(goErasedRuntime)
 	}
@@ -281,6 +284,19 @@ func (g *generator) goType(typ *ast.TypeRef) string {
 	}
 	if primitive := primitiveTypes[name]; primitive != "" {
 		return primitive
+	}
+	if _, ok := stdlib.Types[name]; ok {
+		switch name {
+		case "Option":
+			return "StdOption"
+		case "Entry":
+			if g.erased {
+				return "lynEntry[any,any]"
+			}
+			return "lynEntry" + g.goTypeArgs(typ.Args)
+		default:
+			return "*StdCollection"
+		}
 	}
 	// 值类型用原生切片或结果结构，Lynguage 结构体统一通过指针传递。
 	if g.erased {
@@ -606,6 +622,9 @@ func ungroup(expr ast.Expr) ast.Expr {
 
 // value 生成表达式的求值语句并返回持有结果的 Go 临时变量名。
 func (g *generator) value(expr ast.Expr) string {
+	if types, ok := g.info.Callbacks[expr]; ok {
+		return g.callback(expr, types)
+	}
 	value := g.expression(expr)
 	if g.erased {
 		// 泛型存储槽可能装箱，静态已知的表达式在运算或传参之前恢复其 Go 类型。
@@ -634,6 +653,9 @@ func (g *generator) expression(expr ast.Expr) string {
 	case *ast.CallExpr:
 		return g.call(node)
 	case *ast.MemberExpr:
+		if typ := g.info.ExprTypes[node.Target]; typ != nil && typ.Name.Text == "Entry" {
+			return g.stdField(node)
+		}
 		return g.temporary("lynFieldReceiver(%s, %s).lynField_%s", location(node.Span()), g.value(node.Target), node.Name.Text)
 	case *ast.IndexExpr:
 		// 切片表达式先于索引求值，之后读取该切片头所指向的元素。
@@ -783,6 +805,9 @@ func (g *generator) call(node *ast.CallExpr) string {
 		if g.structures[name] != nil {
 			return g.constructor(node, args)
 		}
+		if stdlib.IsFunction(name) {
+			return g.stdCall(node, name, args)
+		}
 		// Result 构造、数值转换与内置函数使用语言运行时约定的 Go 签名。
 		types := g.info.TypeArgs[node]
 		var typeArgs string
@@ -871,6 +896,11 @@ func (g *generator) methodCall(node *ast.CallExpr, member *ast.MemberExpr) strin
 	if receiverType == nil {
 		g.fail(member.Span(), "missing checked receiver type")
 		return "lynVoid{}"
+	}
+	if _, ok := stdlib.Types[receiverType.Name.Text]; ok || receiverType.Name.Text == "Result" {
+		receiver := g.value(member.Target)
+		args := append([]string{receiver}, g.arguments(node.Args)...)
+		return g.stdCall(node, receiverType.Name.Text+"."+member.Name.Text, args)
 	}
 	key := methodKey{receiverType.Name.Text, member.Name.Text}
 	decl := g.methods[key]

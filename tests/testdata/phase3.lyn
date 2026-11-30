@@ -1,0 +1,23 @@
+struct Scores {
+    values: Slice<int>
+}
+def (const self: Scores) get(index: int) -> Result<int, str> {
+    if index < 0 or index >= len(self.values) {
+        return Err("score index out of range")
+    }
+    return Ok(self.values[index])
+}
+def doubled(scores: Scores, index: int) -> Result<int, str> {
+    return Ok(scores.get(index)? * 2)
+}
+let values = make_slice<int>(2, 2)
+values[0] = 7
+println(len(values), cap(values))
+values = append(values, 3)
+println(len(values), cap(values))
+values = append(values, 4)
+values = append(values, 5)
+println(len(values), cap(values))
+let scores = Scores(values: values)
+println(doubled(scores, 0))
+println(doubled(scores, 9))

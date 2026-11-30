@@ -1,0 +1,14 @@
+def identity<T>(value: T) -> T { return value }
+def grow<T>(value: T, depth: int) -> int {
+    let q = make_deque<T>()
+    q.push_back(value)
+    let m = make_map<str,T>()
+    m.set("item", value)
+    let entries = m.entries()
+    println(Some(entries[0].value).unwrap(), q.pop_front())
+    println(map(q.to_slice(), identity), make_slice<Entry<int,T>>(1,1))
+    if depth <= 0 { return len(m) }
+    return grow(sequence(value), depth - 1) + len(m)
+}
+def sequence<T>(value: T) -> Slice<T> { return append(make_slice<T>(0,0),value) }
+println(grow(3,2))

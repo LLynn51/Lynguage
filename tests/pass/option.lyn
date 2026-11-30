@@ -1,0 +1,21 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let present = Some(7)
+let absent: Option<int> = None()
+check("states", present.is_some() and not present.is_none() and absent.is_none() and not absent.is_some())
+check("global states", is_some(present) and not is_none(present) and is_none(absent) and not is_some(absent))
+check("extract", present.unwrap() == 7 and unwrap(present) == 7)
+check("defaults", present.unwrap_or(9) == 7 and absent.unwrap_or(9) == 9 and unwrap_or(absent, 8) == 8)
+let calls = 0
+def default_value() -> int { calls = calls + 1
+    return 99 }
+check("eager default", present.unwrap_or(default_value()) == 7 and calls == 1)
+check("zero", make_slice<Option<str>>(1,1)[0].is_none())
+check("nested", Some(None<int>()).unwrap().is_none())
+const readonly = Some("你好")
+check("const read", readonly.unwrap() == "你好")
+try { absent.unwrap()
+    check("missing method exception", false) } catch (error) { check("method exception", error == "unwrap called on empty Option or Err") }
+try { unwrap(absent)
+    check("missing global exception", false) } catch (error) { check("global exception", error == "unwrap called on empty Option or Err") }
+check("format", to_str(present) == "Some(7)" and to_str(absent) == "None")
+println("Option OK")

@@ -1,0 +1,42 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let queue = make_min_priority_queue<str>()
+check("empty", len(queue) == 0 and is_empty(queue) and queue.peek().is_none() and queue.pop().is_none())
+queue.push("later",3)
+queue.push("first",-2)
+queue.push("second",-2)
+check("peek", queue.peek().unwrap() == "first" and len(queue) == 3)
+check("stable order", queue.pop().unwrap() == "first" and queue.pop().unwrap() == "second" and queue.pop().unwrap() == "later" and queue.pop().is_none())
+queue.push("maximum",9223372036854775807)
+queue.push("minimum",-9223372036854775808)
+check("priority extremes", queue.pop().unwrap() == "minimum" and queue.pop().unwrap() == "maximum")
+let maximum_queue = make_max_priority_queue<int>()
+let index = 0
+while index < 128 { maximum_queue.push(index,index)
+    index = index + 1 }
+index = 127
+while not is_empty(maximum_queue) { check("maximum order", maximum_queue.pop().unwrap() == index)
+    index = index - 1 }
+check("drain", index == -1)
+let alias = maximum_queue
+maximum_queue.push(1,1)
+alias.clear()
+check("alias clear", is_empty(maximum_queue))
+alias.push(1,1)
+alias.push(2,2)
+check("clear preserves direction", maximum_queue.pop().unwrap() == 2)
+maximum_queue.clear()
+maximum_queue.push(3,0)
+maximum_queue.push(4,0)
+check("maximum stable", maximum_queue.pop().unwrap() == 3 and maximum_queue.pop().unwrap() == 4)
+queue.push("old",1)
+queue.clear()
+queue.push("large",3)
+queue.push("small",1)
+check("minimum reuse", queue.pop().unwrap() == "small")
+struct Item { name: str }
+let objects = make_min_priority_queue<Item>()
+objects.push(Item(name: "payload"),0)
+check("struct payload", objects.pop().unwrap().name == "payload")
+try { make_slice<PriorityQueue<int>>(1,1)[0].peek()
+    check("missing nil exception", false) } catch (error) { check("nil reference", error == "operation on nil collection reference") }
+println("PriorityQueue OK")

@@ -1,0 +1,28 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let success: Result<int,str> = Ok(12)
+let failure: Result<int,str> = Err("failure")
+check("states", success.is_ok() and not success.is_err() and failure.is_err() and not failure.is_ok())
+check("global states", is_ok(success) and not is_err(success) and is_err(failure) and not is_ok(failure))
+check("extract", success.unwrap() == 12 and unwrap(success) == 12 and failure.unwrap_err() == "failure" and unwrap_err(failure) == "failure")
+check("default", success.unwrap_or(4) == 12 and failure.unwrap_or(4) == 4 and unwrap_or(failure, 9) == 9)
+let calls = 0
+def default_value() -> int { calls = calls + 1
+    return 99 }
+check("eager", success.unwrap_or(default_value()) == 12 and calls == 1)
+let zero = make_slice<Result<int,str>>(1,1)[0]
+check("zero failure", zero.is_err() and zero.unwrap_err() == "")
+let completed: Result<void,str> = Ok()
+completed.unwrap()
+unwrap(completed)
+check("void", completed.is_ok())
+check("nested", Ok<Option<int>,str>(None()).unwrap().is_none())
+let caught = false
+try { Err<int,str>("ordinary") } catch (error) { caught = true }
+check("Err is a value", not caught)
+try { failure.unwrap()
+    check("missing unwrap exception", false) } catch (error) { check("unwrap exception", error == "unwrap called on empty Option or Err") }
+try { success.unwrap_err()
+    check("missing error exception", false) } catch (error) { check("error exception", error == "unwrap_err called on Ok") }
+try { unwrap_err(success)
+    check("missing global exception", false) } catch (error) { check("global exception", error == "unwrap_err called on Ok") }
+println("Result OK")

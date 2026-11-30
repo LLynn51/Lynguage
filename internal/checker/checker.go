@@ -8,6 +8,7 @@ import (
 
 	"lynguage/internal/ast"
 	"lynguage/internal/lexer"
+	"lynguage/internal/stdlib"
 )
 
 // Error 记录静态类型错误的源码区间。
@@ -39,6 +40,7 @@ type valueType struct {
 	args []*valueType
 
 	solution *valueType // 推断变量的统一结果
+	classes  uint8
 	number   lexer.Kind // 字面量对推断变量施加的数值类别约束
 	nonVoid  bool       // 类型形参是否用于存储或取值
 }
@@ -182,6 +184,9 @@ func unify(left, right *valueType) bool {
 		} else if (left.number != "" && left.number != right.numberKind()) || right.contains(left) {
 			return false
 		}
+		if err := constrain(right, left.classes, lexer.Span{}); err != nil {
+			return false
+		}
 		left.solution = right
 		return true
 	}
@@ -206,6 +211,12 @@ func expectType(span lexer.Span, actual, expected *valueType, context string) er
 // 根据是否处于返回位置或 Result 的成功位置，检查 void 的合法性。
 func requireType(t *valueType, allowVoid bool, span lexer.Span) error {
 	t = t.resolved()
+	if err := constrain(t, t.classes, span); err != nil {
+		return err
+	}
+	if err := collectionTypeConstraints(t, span); err != nil {
+		return err
+	}
 	if !allowVoid {
 		if t == voidType {
 			return errorAt(span, "void cannot be used as a value or storage type")
@@ -295,6 +306,7 @@ type checker struct {
 type Info struct {
 	ExprTypes map[ast.Expr]*ast.TypeRef
 	TypeArgs  map[*ast.CallExpr][]*ast.TypeRef
+	Callbacks map[ast.Expr][]*ast.TypeRef
 }
 
 // Check 检查已解析的程序，返回首个静态类型错误。检查成功后，省略的
@@ -308,6 +320,7 @@ func CheckWithInfo(program *ast.Program) (*Info, error) {
 	info := &Info{
 		ExprTypes: make(map[ast.Expr]*ast.TypeRef),
 		TypeArgs:  make(map[*ast.CallExpr][]*ast.TypeRef),
+		Callbacks: make(map[ast.Expr][]*ast.TypeRef),
 	}
 	if err := check(program, info); err != nil {
 		return nil, err
@@ -349,6 +362,12 @@ func check(program *ast.Program, info *Info) error {
 }
 
 func (c *checker) reserved(name string) bool {
+	if _, ok := stdlib.Types[name]; ok {
+		return true
+	}
+	if stdlib.IsFunction(name) {
+		return true
+	}
 	return primitiveTypes[name] != nil || name == "Slice" || name == "Result" ||
 		name == "println" || c.structures[name] != nil || c.functions[name] != nil
 }
@@ -361,17 +380,21 @@ func (c *checker) resolve(ref *ast.TypeRef, typeNames map[string]*valueType) (*v
 	}
 	arity := 0
 	if typ == nil {
-		switch name {
-		case "Slice":
-			arity = 1
-		case "Result":
-			arity = 2
-		default:
-			decl := c.structures[name]
-			if decl == nil {
-				return nil, errorAt(ref.Span(), "unknown type %q", name)
+		if count, ok := stdlib.Types[name]; ok {
+			arity = count
+		} else {
+			switch name {
+			case "Slice":
+				arity = 1
+			case "Result":
+				arity = 2
+			default:
+				decl := c.structures[name]
+				if decl == nil {
+					return nil, errorAt(ref.Span(), "unknown type %q", name)
+				}
+				arity = len(decl.params)
 			}
-			arity = len(decl.params)
 		}
 	}
 	if len(ref.Args) != arity {
@@ -523,7 +546,7 @@ func builtins() map[string]*signature {
 	okType := &valueType{kind: typeParameter, name: "T"}
 	errType := &valueType{kind: typeParameter, name: "E", nonVoid: true}
 	result := named("Result", okType, errType)
-	return map[string]*signature{
+	functions := map[string]*signature{
 		"clock_ns":   {result: intType},
 		"rand_int":   {params: []*valueType{intType}, result: intType},
 		"make_slice": {typeParams: []*valueType{element}, params: []*valueType{intType, intType}, result: slice},
@@ -535,6 +558,10 @@ func builtins() map[string]*signature {
 		"Ok":         {typeParams: []*valueType{okType, errType}, params: []*valueType{okType}, result: result},
 		"Err":        {typeParams: []*valueType{okType, errType}, params: []*valueType{errType}, result: result},
 	}
+	for name, s := range stdlib.Functions {
+		functions[name] = catalogSignature(s, nil)
+	}
+	return functions
 }
 
 // 泛型体可以晚于调用方分析，先传播形参的存储要求，再检查具体实例。
@@ -543,6 +570,10 @@ func (c *checker) checkInstantiations() error {
 		changed = false
 		for _, instance := range c.instantiations {
 			arg := instance.argument.resolved()
+			if arg.kind == typeParameter && arg.classes|instance.param.classes != arg.classes {
+				arg.classes |= instance.param.classes
+				changed = true
+			}
 			if instance.param.nonVoid && arg.kind == typeParameter && !arg.nonVoid {
 				arg.nonVoid = true
 				changed = true
@@ -550,6 +581,9 @@ func (c *checker) checkInstantiations() error {
 		}
 	}
 	for _, instance := range c.instantiations {
+		if err := constrain(instance.argument, instance.param.classes, instance.span); err != nil {
+			return err
+		}
 		if instance.param.nonVoid && instance.argument.resolved() == voidType {
 			return errorAt(instance.span, "void cannot be used for type parameter %s in a value or storage position", instance.param)
 		}
@@ -735,6 +769,13 @@ func (c context) assign(stmt *ast.AssignStmt) error {
 		if id := c.constantBinding(target.Target); id != nil {
 			return errorAt(stmt.Target.Span(), "cannot assign to field %q of const binding %q", target.Name.Text, id.Text)
 		}
+		receiver, err := c.checkExpr(target.Target, nil, false)
+		if err != nil {
+			return err
+		}
+		if receiver.name == "Entry" {
+			return errorAt(stmt.Target.Span(), "Entry fields are read-only")
+		}
 	case *ast.IndexExpr:
 	default:
 		return errorAt(stmt.Target.Span(), "invalid assignment target")
@@ -782,6 +823,7 @@ type expressionCheck struct {
 	instances []instantiation
 	exprTypes map[ast.Expr]*valueType
 	callTypes map[*ast.CallExpr][]*valueType
+	callbacks map[ast.Expr][]*valueType
 }
 
 func (c context) checkExpr(expr ast.Expr, expected *valueType, allowVoid bool) (*valueType, error) {
@@ -833,6 +875,13 @@ func (x *expressionCheck) finish() error {
 	}
 	x.checker.instantiations = append(x.checker.instantiations, x.instances...)
 	if info := x.checker.info; info != nil {
+		for expr, args := range x.callbacks {
+			refs := make([]*ast.TypeRef, len(args))
+			for i, arg := range args {
+				refs[i] = arg.ref(expr.Span())
+			}
+			info.Callbacks[expr] = refs
+		}
 		for expr, typ := range x.exprTypes {
 			info.ExprTypes[expr] = typ.ref(expr.Span())
 		}
@@ -1019,6 +1068,9 @@ func (x *expressionCheck) memberReceiver(node *ast.MemberExpr) (*valueType, *str
 	}
 	target = target.resolved()
 	if target.kind == namedType {
+		if st := collectionStructure(target); st != nil {
+			return target, st, nil
+		}
 		if st := x.structures[target.name]; st != nil {
 			return target, st, nil
 		}
@@ -1078,6 +1130,9 @@ func (x *expressionCheck) call(node *ast.CallExpr) (*valueType, error) {
 			return x.construct(node, name, st)
 		}
 		if sig := x.functions[name]; sig != nil {
+			if stdlib.Dynamic[name] {
+				return x.dynamicBuiltin(node, name)
+			}
 			if name == "Ok" && len(node.Args) == 0 {
 				return x.emptyOk(node, sig)
 			}
@@ -1096,6 +1151,9 @@ func (x *expressionCheck) call(node *ast.CallExpr) (*valueType, error) {
 				}
 			}
 			return voidType, nil
+		}
+		if stdlib.Dynamic[name] {
+			return x.dynamicBuiltin(node, name)
 		}
 		if typ := primitiveTypes[name]; x.typeNames[name] == nil && typ != nil && typ.numberKind() != "" {
 			return x.convert(node, callee, typ)
@@ -1153,6 +1211,9 @@ func (x *expressionCheck) typeArguments(node *ast.CallExpr, name string, params 
 }
 
 func (x *expressionCheck) argument(arg ast.Argument, expected *valueType) error {
+	if expected.name == "Callback" {
+		return x.callbackArgument(arg, expected)
+	}
 	typ, err := x.value(arg.Value)
 	if err != nil {
 		return err

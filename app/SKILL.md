@@ -9,10 +9,10 @@ description: 使用 Lynguage 创建、修改、解释和调试 .lyn 程序。适
 
 ## 读取文档
 
-- 开始编写程序前，读取[开发者指南](../../docs/developer-guide.md)。
-- 需要确认类型、语法或运行时行为时，读取[语言手册](../../docs/manual.md)。
-- 需要处理语法边界时，读取 [EBNF 规范](../../docs/grammar.ebnf)。
-- 需要确认命令参数时，读取[命令行工具文档](../../docs/cli.md)。
+- 开始编写程序前，读取[开发者指南](../docs/developer-guide.md)。
+- 需要确认类型、语法或运行时行为时，读取[语言手册](../docs/manual.md)。
+- 需要处理语法边界时，读取 [EBNF 规范](../docs/grammar.ebnf)。
+- 需要确认命令参数时，读取[命令行工具文档](../docs/cli.md)。
 
 以当前代码和可执行测试为语言行为依据。不要生成文档中没有定义的语法或内置函数。
 
@@ -46,21 +46,14 @@ description: 使用 Lynguage 创建、修改、解释和调试 .lyn 程序。适
 
 ## 内置能力
 
-仅使用以下内置名称：
+完整函数签名、集合方法、类型约束和错误语义见[语言手册](../docs/manual.md)的对应类型章节；集合选择、快照遍历、回调和字符串示例见[开发者指南](../docs/developer-guide.md)。编写相关程序前读取对应章节。
 
-- `println`
-- `clock_ns`
-- `rand_int`
-- `make_slice`
-- `len`
-- `cap`
-- `append`
-- `read_file`
-- `write_file`
-- `Ok`
-- `Err`
-
-从语言手册读取它们的完整签名和错误行为。
+- 使用 `Map`/`Set` 时，键或元素限于整数、布尔值和字符串；有序容器与默认排序限于数值和字符串。
+- 使用 `Option<T>` 处理查无结果或空队列；`Some`/`None` 构造值，`is_some`/`is_none` 查询状态，`unwrap_or` 提供默认值。
+- 容器用 `make_map`、`make_set`、`make_deque` 等构造器初始化，不能对零值空引用调用方法。
+- `append`、`extend`、`insert`、`remove_at`、`pop` 返回新的切片头，保存返回值。容器快照是浅复制，`Entry` 字段只读。
+- `map`、`filter`、`reduce`、`sort_by` 接受具名用户函数，可推断泛型回调；不生成闭包、函数变量或一般函数类型语法。
+- 字符串 `len`、`char_len`、`substring` 使用 Unicode 码点；字节数使用 `byte_len`。
 
 ## 程序组织
 

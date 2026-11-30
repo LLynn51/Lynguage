@@ -1,0 +1,52 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let values = make_ordered_map<int,str>()
+check("empty", is_empty(values) and values.first().is_none() and values.last().is_none() and values.lower_bound(0).is_none() and values.upper_bound(0).is_none())
+check("empty snapshots", len(values.keys()) == 0 and len(values.values()) == 0 and len(values.entries()) == 0 and len(values.range(0,3)) == 0)
+check("missing", values.get(0).is_none() and values.remove(0).is_none() and not values.contains(0))
+values.set(3, "c")
+values.set(1, "a")
+values.set(2, "b")
+values.set(2, "B")
+check("sorted overwrite", len(values) == 3 and to_str(values.keys()) == "[1 2 3]" and to_str(values.values()) == "[a B c]")
+check("extremes", values.first().unwrap().key == 1 and values.last().unwrap().key == 3)
+check("bounds", values.lower_bound(2).unwrap().value == "B" and values.upper_bound(2).unwrap().key == 3)
+check("outer bounds", values.lower_bound(-1).unwrap().key == 1 and values.upper_bound(3).is_none() and values.lower_bound(4).is_none())
+let selected = values.range(1,3)
+check("half-open range", len(selected) == 2 and selected[0].key == 1 and selected[1].key == 2)
+check("empty ranges", len(values.range(2,2)) == 0 and len(values.range(3,1)) == 0)
+let keys = values.keys()
+keys[0] = 99
+check("snapshot", values.contains(1) and not values.contains(99))
+check("remove", values.remove(2).unwrap() == "B" and values.get(2).is_none() and to_str(values.keys()) == "[1 3]")
+let alias = values
+values.clear()
+check("clear", is_empty(alias))
+alias.set(7,"seven")
+check("reuse", values.get(7).unwrap() == "seven")
+let many = make_ordered_map<int,int>()
+let index = 127
+while index >= 0 { many.set(index,index)
+    index = index - 1 }
+index = 0
+while index < 128 { if index % 2 == 0 { check("remove many", many.remove(index).unwrap() == index) }
+    index = index + 1 }
+let ordered_keys = many.keys()
+check("remaining length", len(many) == 64)
+index = 0
+while index < len(ordered_keys) { check("remaining order", ordered_keys[index] == index * 2 + 1)
+    index = index + 1 }
+let floats = make_ordered_map<float,int>()
+let nan = parse_float("NaN").unwrap()
+floats.set(nan,1)
+floats.set(0.0,2)
+floats.set(-0.0,3)
+floats.set(nan,4)
+floats.set(parse_float("Inf").unwrap(),5)
+check("NaN and signed zero", len(floats) == 3 and floats.get(nan).unwrap() == 4 and floats.get(0.0).unwrap() == 3 and to_str(floats.values()) == "[4 3 5]")
+let words = make_ordered_map<str,int>()
+words.set("猫",2)
+words.set("",1)
+check("string order", words.first().unwrap().key == "" and words.last().unwrap().key == "猫")
+try { make_slice<OrderedMap<int,int>>(1,1)[0].first()
+    check("missing nil exception", false) } catch (error) { check("nil reference", error == "operation on nil collection reference") }
+println("OrderedMap OK")

@@ -1,0 +1,60 @@
+struct Edge { target: int
+    cost: int }
+def add_edge(graph: Slice<Slice<Edge>>, source: int, target: int, cost: int) -> void {
+    graph[source] = append(graph[source], Edge(target: target, cost: cost))
+}
+def bfs(graph: Slice<Slice<Edge>>, start: int, goal: int) -> Option<int> {
+    let queue = make_deque<int>()
+    let distances = make_map<int,int>()
+    queue.push_back(start)
+    distances.set(start, 0)
+    while not is_empty(queue) {
+        let node = queue.pop_front().unwrap()
+        let distance = distances.get(node).unwrap()
+        if node == goal { return Some(distance) }
+        let index = 0
+        while index < len(graph[node]) {
+            let target = graph[node][index].target
+            if not distances.contains(target) {
+                distances.set(target, distance + 1)
+                queue.push_back(target)
+            }
+            index = index + 1
+        }
+    }
+    return None<int>()
+}
+def dijkstra(graph: Slice<Slice<Edge>>, start: int, goal: int) -> Option<int> {
+    let queue = make_min_priority_queue<int>()
+    let distances = make_map<int,int>()
+    let closed = make_bitset(len(graph))
+    queue.push(start, 0)
+    distances.set(start, 0)
+    while not is_empty(queue) {
+        let node = queue.pop().unwrap()
+        if not closed.test(node) {
+            let distance = distances.get(node).unwrap()
+            if node == goal { return Some(distance) }
+            closed.set(node)
+            let index = 0
+            while index < len(graph[node]) {
+                let edge = graph[node][index]
+                let candidate = distance + edge.cost
+                if not closed.test(edge.target) and candidate < distances.get(edge.target).unwrap_or(1000000) {
+                    distances.set(edge.target, candidate)
+                    queue.push(edge.target, candidate)
+                }
+                index = index + 1
+            }
+        }
+    }
+    return None<int>()
+}
+let graph = make_slice<Slice<Edge>>(5,5)
+add_edge(graph, 0, 1, 5)
+add_edge(graph, 0, 2, 1)
+add_edge(graph, 0, 3, 10)
+add_edge(graph, 2, 1, 1)
+add_edge(graph, 1, 3, 2)
+add_edge(graph, 2, 3, 8)
+println(bfs(graph, 0, 3), dijkstra(graph, 0, 3), bfs(graph, 0, 4), dijkstra(graph, 0, 4))

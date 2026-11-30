@@ -63,7 +63,7 @@ func TestExamples(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.file, func(t *testing.T) {
-			source, err := os.ReadFile(filepath.Join("..", "..", "app", "example", test.file))
+			source, err := os.ReadFile(filepath.Join("..", "..", "tests", "testdata", test.file))
 			if err != nil {
 				t.Fatal(err)
 			}

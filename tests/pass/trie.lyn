@@ -1,0 +1,35 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let trie = make_trie<int>()
+check("empty", is_empty(trie) and len(trie) == 0 and not trie.starts_with("") and not trie.starts_with("x"))
+check("empty queries", trie.get("").is_none() and trie.remove("missing").is_none() and not trie.contains("missing") and len(trie.keys()) == 0 and len(trie.values()) == 0 and len(trie.entries()) == 0)
+trie.set("猫咪",2)
+trie.set("猫",1)
+trie.set("dog",3)
+trie.set("",4)
+trie.set("😀",5)
+trie.set("猫",9)
+check("overwrite", len(trie) == 5 and trie.get("猫").unwrap() == 9 and trie.contains("") and trie.contains("😀"))
+check("ordered snapshots", to_str(trie.keys()) == "[ dog 猫 猫咪 😀]" and to_str(trie.values()) == "[4 3 9 2 5]")
+check("entries", trie.entries()[2].key == "猫" and trie.entries()[2].value == 9)
+check("prefix", trie.starts_with("猫") and trie.starts_with("") and to_str(trie.keys_with_prefix("猫")) == "[猫 猫咪]" and len(trie.keys_with_prefix("absent")) == 0)
+check("remove parent", trie.remove("猫").unwrap() == 9 and not trie.contains("猫") and trie.starts_with("猫") and trie.get("猫咪").unwrap() == 2)
+check("remove leaf", trie.remove("猫咪").unwrap() == 2 and not trie.starts_with("猫") and trie.remove("猫咪").is_none())
+check("empty key", trie.remove("").unwrap() == 4 and not trie.contains("") and trie.starts_with(""))
+let snapshot = trie.keys()
+snapshot[0] = "changed"
+check("independent snapshot", trie.contains("dog") and not trie.contains("changed"))
+let alias = trie
+alias.set("a",6)
+check("alias", trie.get("a").unwrap() == 6)
+trie.clear()
+check("clear", is_empty(alias) and not alias.starts_with("") and len(alias.keys_with_prefix("")) == 0)
+alias.set("",7)
+check("reuse", trie.get("").unwrap() == 7 and trie.starts_with(""))
+struct Box { value: int }
+let objects = make_trie<Box>()
+objects.set("payload",Box(value: 1))
+objects.values()[0].value = 9
+check("shared payload", objects.get("payload").unwrap().value == 9)
+try { make_slice<Trie<int>>(1,1)[0].keys()
+    check("missing nil exception", false) } catch (error) { check("nil reference", error == "operation on nil collection reference") }
+println("Trie OK")

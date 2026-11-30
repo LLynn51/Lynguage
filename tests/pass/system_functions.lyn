@@ -1,0 +1,19 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+check("clock", clock_ns() > 0)
+check("unit random", rand_int(1) == 0)
+let index = 0
+while index < 100 {
+    let value = rand_int(7)
+    check("random bounds", value >= 0 and value < 7)
+    index = index + 1
+}
+try { rand_int(0)
+    check("missing zero bound", false) } catch (error) { check("zero bound", starts_with(error,"rand_int upper bound must be positive")) }
+try { rand_int(-1)
+    check("missing negative bound", false) } catch (error) { check("negative bound", starts_with(error,"rand_int upper bound must be positive")) }
+check("numeric casts", int32(7) == 7 and int64(7) == 7 and float32(7) == 7.0 and float64(7) == 7.0 and int(7.9) == 7 and float(7) == 7.0)
+check("write file", write_file("message.txt","猫").is_ok())
+check("read file", read_file("message.txt").unwrap() == "猫")
+check("overwrite file", write_file("message.txt","").is_ok() and read_file("message.txt").unwrap() == "")
+check("file failures", read_file("missing.txt").is_err() and write_file("missing-directory/message.txt","x").is_err())
+println("System functions OK")

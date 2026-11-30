@@ -12,7 +12,7 @@
 *.dylib
 *.test
 *.out
-!tests/pass/try_catch.out
+!tests/pass/*.out
 
 # Go工作区
 go.work

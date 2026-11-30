@@ -1,0 +1,26 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let text = "你😀é"
+check("Unicode lengths", byte_len(text) == 10 and char_len(text) == 4 and len(text) == 4)
+check("empty lengths", byte_len("") == 0 and char_len("") == 0 and is_empty(""))
+check("substring", substring(text,0,2) == "你😀" and substring(text,2,4) == "é" and substring(text,4,4) == "" and substring("",0,0) == "")
+check("split preserve empty", to_str(split(",a,,b,",",")) == "[ a  b ]")
+check("split code points", len(split(text,"")) == 4 and split(text,"")[1] == "😀" and len(split("","")) == 0)
+check("split empty string", len(split("",",")) == 1 and split("",",")[0] == "")
+check("join", join(split("a,b,c",","),"|") == "a|b|c" and join(make_slice<str>(0,0),",") == "")
+check("trim", trim("　 \t你好\n　") == "你好" and trim("") == "" and trim(" \n\t") == "")
+check("replace", replace("aaa","a","b") == "bbb" and replace("猫猫","猫","") == "" and replace("a","","-") == "-a-" and replace("","","x") == "x")
+check("prefix suffix", starts_with("你好","你") and ends_with("你好","好") and not starts_with("你好","好") and not ends_with("你好","你") and starts_with("","") and ends_with("",""))
+check("format", to_str(42) == "42" and to_str(true) == "true" and to_str("猫") == "猫")
+check("parse integers", parse_int("+42").unwrap() == 42 and parse_int("-42").unwrap() == -42 and parse_int("0009").unwrap() == 9)
+check("integer limits", parse_int("9223372036854775807").unwrap() == 9223372036854775807 and parse_int("-9223372036854775808").unwrap() == -9223372036854775808)
+check("integer errors", parse_int("").is_err() and parse_int(" 1").is_err() and parse_int("1.0").is_err() and parse_int("9223372036854775808").is_err())
+check("parse floats", parse_float("-2.5e2").unwrap() == -250.0 and parse_float("0").unwrap() == 0.0 and to_str(parse_float("-0").unwrap()) == "-0")
+check("special floats", to_str(parse_float("NaN").unwrap()) == "NaN" and to_str(parse_float("Inf").unwrap()) == "+Inf")
+check("float errors", parse_float("").is_err() and parse_float(" 1").is_err() and parse_float("bad").is_err() and parse_float("1e999").is_err())
+try { substring(text,-1,0)
+    check("missing negative range", false) } catch (error) { check("negative range", starts_with(error,"invalid range")) }
+try { substring(text,3,2)
+    check("missing reversed range", false) } catch (error) { check("reversed range", starts_with(error,"invalid range")) }
+try { substring(text,0,5)
+    check("missing upper range", false) } catch (error) { check("upper range", starts_with(error,"invalid range")) }
+println("String functions OK")

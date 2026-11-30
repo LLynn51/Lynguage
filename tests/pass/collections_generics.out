@@ -1,0 +1,12 @@
+3
+b
+[4]
+9
+0 Err() [nil]
+operation on nil collection reference
+1 7 [a b]
+Map{Entry{key: inner, value: Box{item: Map{Entry{key: n, value: 2}}}}}
+true true 3 bad
+true
+Map{Entry{key: self, value: Node{children: Map{...}}}}
+2 [updated one] Some(updated)

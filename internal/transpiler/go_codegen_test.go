@@ -73,7 +73,7 @@ func TestExamples(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.file, func(t *testing.T) {
-			source, err := os.ReadFile(filepath.Join("..", "..", "app", "example", test.file))
+			source, err := os.ReadFile(filepath.Join("..", "..", "tests", "testdata", test.file))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,11 +131,11 @@ let nils = make_slice<Node>(1, 1)
 let node = Node(next: nils[0])
 node.next = node
 println(nils, node)
-let min: int32 = -2147483648
+let minimum_int: int32 = -2147483648
 let narrow: float32 = 16777216.0 + 1.0
 let neg: float32 = -0.0
 let zero_float = 0.0
-println(min - 1, min / -1, 09, int(narrow), 1.0 / neg, -0.0, zero_float / zero_float)
+println(minimum_int - 1, minimum_int / -1, 09, int(narrow), 1.0 / neg, -0.0, zero_float / zero_float)
 `
 	// 输出同时核对 Go 保留字段名、接收者形参遮蔽、负零和窄类型整数溢出。
 	want := "1 2 2 3 3\nErr(0) 2 Err(stop) Err(stop) 3 4\n[false] 1 1\n[nil] Node{next: Node{...}}\n2147483647 -2147483648 9 16777216 -Inf -0 NaN\n"
@@ -222,6 +222,7 @@ def right() -> int {
     println("value evaluated")
     return 1
 }
+
 let values = make_slice<int>(0, 2)
 values[0] = right()
 `)

@@ -54,6 +54,8 @@ go install ./cmd/lynguage
 
 从源码构建需要 Go 1.22 或更高版本。
 
+Linux/macOS 的 `go install` 生成名为 `lynguage` 的命令。下文示例使用 Windows 的 `Lynguage`；在区分大小写的系统上使用 `lynguage`。
+
 ## 命令
 
 ### 使用字节码虚拟机运行
@@ -84,6 +86,8 @@ Lynguage emit-go .\main.lyn
 Lynguage emit-go .\main.lyn | Set-Content -Encoding utf8 .\main.go
 ```
 
+生成文件包含集合算法、字符串函数及相关运行时支持，只依赖 Go 标准库，可独立执行 `go build main.go`。数据结构、函数签名和错误语义见[语言手册](manual.md)；如何选择集合和使用回调见[开发者指南](developer-guide.md)。
+
 ### 查看帮助
 
 ```powershell
@@ -108,9 +112,11 @@ Lynguage run .\main.lyn
 | 状态 | 含义 |
 | ---: | --- |
 | `0` | 命令执行成功或帮助信息正常输出 |
-| `1` | 文件读取、词法、语法、类型检查、编译或 VM 运行失败 |
+| `1` | 源文件读取、词法、语法、类型检查、编译或未捕获的语言运行时异常 |
 | `2` | 子命令、选项或参数无效 |
 
 `run --transpile` 执行生成程序时，命令行工具传递该程序的非零退出状态。
 
 正常输出写入标准输出。用法错误、编译错误和未捕获的运行时异常写入标准错误。
+
+程序内 `read_file`、`write_file`、`parse_int`、`parse_float` 返回的 `Err` 是普通值，本身不导致非零退出状态。被 `try/catch` 处理的容器越界、无值 `unwrap` 等异常也不会使成功执行到末尾的程序失败。

@@ -7,6 +7,7 @@ import (
 	"lynguage/internal/ast"
 	"lynguage/internal/checker"
 	"lynguage/internal/lexer"
+	"lynguage/internal/stdlib"
 )
 
 // methodKey 用结构体名和方法名定位方法，允许不同结构体使用相同的方法名。
@@ -319,6 +320,15 @@ func (f *functionCompiler) assign(node *ast.AssignStmt) {
 
 // expression 生成一个表达式的指令，把求值结果留在操作数栈顶。
 func (f *functionCompiler) expression(expr ast.Expr) {
+	if types, ok := f.info.Callbacks[expr]; ok {
+		id := ungroup(expr).(*ast.Identifier)
+		ref := callbackValue{target: f.functions[id.Text]}
+		for _, typ := range types {
+			ref.types = append(ref.types, f.zero(typ))
+		}
+		f.constant(ref, expr.Span())
+		return
+	}
 	switch node := ungroup(expr).(type) {
 	case *ast.Identifier:
 		f.variable(node, OP_LOAD_LOCAL, OP_LOAD_GLOBAL)
@@ -448,6 +458,12 @@ func (f *functionCompiler) field(node *ast.MemberExpr) int {
 	// 同名字段在不同结构体中可能占据不同槽位，先从类型信息确定字段所属结构体。
 	typ := f.info.ExprTypes[node.Target]
 	if typ != nil {
+		if typ.Name.Text == "Entry" {
+			if node.Name.Text == "key" {
+				return -1
+			}
+			return -2
+		}
 		if slot, ok := f.fields[typ.Name.Text][node.Name.Text]; ok {
 			return slot
 		}
@@ -507,6 +523,10 @@ func (f *functionCompiler) call(node *ast.CallExpr) {
 		return
 	}
 	if target, ok := builtins[name]; ok {
+		if stdlib.IsFunction(name) {
+			f.emitCall(OP_BUILTIN, stdlib.ID(name), len(node.Args), node.Span(), nil)
+			return
+		}
 		// make_slice 需要元素零值来初始化长度范围，其余内置函数直接使用值实参。
 		var types []*ast.TypeRef
 		if target == builtinMakeSlice {
@@ -522,6 +542,10 @@ func (f *functionCompiler) call(node *ast.CallExpr) {
 		f.emitCall(OP_CALL, target, len(node.Args), node.Span(), f.info.TypeArgs[node])
 		return
 	}
+	if stdlib.IsFunction(name) {
+		f.emitCall(OP_BUILTIN, stdlib.ID(name), len(node.Args), node.Span(), nil)
+		return
+	}
 	f.fail(node.Span(), "no call target for %q", name)
 }
 
@@ -531,6 +555,14 @@ func (f *functionCompiler) methodCall(node *ast.CallExpr, member *ast.MemberExpr
 	receiver := f.info.ExprTypes[member.Target]
 	if receiver == nil {
 		f.fail(member.Span(), "missing receiver type for method %q", member.Name.Text)
+		return
+	}
+	if _, ok := stdlib.Types[receiver.Name.Text]; ok || receiver.Name.Text == "Result" {
+		f.expression(member.Target)
+		for _, arg := range node.Args {
+			f.expression(arg.Value)
+		}
+		f.emitCall(OP_BUILTIN, stdlib.ID(receiver.Name.Text+"."+member.Name.Text), len(node.Args)+1, node.Span(), nil)
 		return
 	}
 	target, ok := f.methods[methodKey{receiver.Name.Text, member.Name.Text}]
@@ -569,6 +601,10 @@ func (f *functionCompiler) zero(typ *ast.TypeRef) zeroValue {
 		return zeroValue{parameter: index}
 	}
 	switch name {
+	case "Option":
+		return zeroValue{value: stdlib.StdOption{}}
+	case "Entry":
+		return zeroValue{value: entryZero{key: f.zero(typ.Args[0]), value: f.zero(typ.Args[1])}}
 	case "int32":
 		return zeroValue{value: int32(0)}
 	case "int", "int64":
@@ -591,6 +627,9 @@ func (f *functionCompiler) zero(typ *ast.TypeRef) zeroValue {
 		return zeroValue{}
 	default:
 		// 保留空结构体引用的指针类型，便于 VM 识别对象和全局槽位的状态。
+		if _, ok := stdlib.Types[name]; ok {
+			return zeroValue{value: (*stdlib.StdCollection)(nil)}
+		}
 		return zeroValue{value: (*structValue)(nil)}
 	}
 }

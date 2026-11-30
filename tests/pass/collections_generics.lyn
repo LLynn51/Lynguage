@@ -1,0 +1,53 @@
+struct Box<T> { item: T }
+def dictionary<K,V>(key: K, value: V) -> Map<K,V> {
+    let m = make_map<K,V>()
+    m.set(key,value)
+    return m
+}
+def sequence<T>(value: T) -> Slice<T> {
+    let q = make_deque<T>()
+    q.push_back(value)
+    return q.to_slice()
+}
+def ordered<T>(values: Slice<T>) -> Slice<T> {
+    let copied = clone(values)
+    sort(copied)
+    return copied
+}
+let nested = dictionary("items", sequence(Some(Box(item: 3))))
+println(nested.get("items").unwrap()[0].unwrap().item)
+let result_map = dictionary(1, Ok<Slice<str>,str>(split("a,b", ",")))
+println(result_map.get(1).unwrap().unwrap()[1])
+println(ordered(sequence(4)))
+let queue = make_min_priority_queue<Box<int>>()
+queue.push(Box(item: 9), 1)
+println(queue.pop().unwrap().item)
+let empty_entries = make_slice<Entry<int, Result<int,str>>>(1,1)
+println(empty_entries[0].key, empty_entries[0].value, make_slice<Map<int,int>>(1,1))
+try { make_slice<Map<int,int>>(1,1)[0].set(1,2) } catch (error) { println(error) }
+let record = make_map<str,Box<int>>()
+record.set("a", Box(item: 1))
+let snapshots = record.values()
+record.set("b", Box(item: 2))
+snapshots[0].item = 7
+println(len(snapshots), record.get("a").unwrap().item, record.keys())
+let cycle = make_map<str,Box<Map<str,int>>>()
+let inner = make_map<str,int>()
+inner.set("n", 2)
+cycle.set("inner", Box(item: inner))
+println(to_str(cycle))
+println(is_none(None<int>()), is_err(Err<int,str>("x")), unwrap(Some(3)), unwrap_err(Err<int,str>("bad")))
+Ok<void,str>().unwrap()
+println(Ok<void,str>().is_ok())
+
+struct Node { children: Map<str,Node> }
+let children = make_map<str,Node>()
+let node = Node(children: children)
+children.set("self", node)
+println(to_str(children))
+
+let nan_keys = make_ordered_map<float,str>()
+nan_keys.set(parse_float("NaN").unwrap(), "nan")
+nan_keys.set(1.0, "one")
+nan_keys.set(parse_float("NaN").unwrap(), "updated")
+println(len(nan_keys), nan_keys.values(), nan_keys.get(parse_float("NaN").unwrap()))

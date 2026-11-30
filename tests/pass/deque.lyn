@@ -1,0 +1,41 @@
+def check(name: str, ok: bool) -> void { if not ok { println("FAIL", name) } }
+let queue = make_deque<int>()
+check("empty", len(queue) == 0 and is_empty(queue) and queue.front().is_none() and queue.back().is_none() and queue.pop_front().is_none() and queue.pop_back().is_none())
+queue.push_back(2)
+queue.push_front(1)
+queue.push_back(3)
+check("ends", queue.front().unwrap() == 1 and queue.back().unwrap() == 3 and len(queue) == 3)
+let snapshot = queue.to_slice()
+snapshot[0] = 99
+check("snapshot", queue.front().unwrap() == 1)
+check("pop ends", queue.pop_front().unwrap() == 1 and queue.pop_back().unwrap() == 3 and queue.pop_back().unwrap() == 2 and is_empty(queue))
+let index = 0
+while index < 40 { queue.push_back(index)
+    index = index + 1 }
+index = 0
+while index < 25 { check("FIFO before wrap", queue.pop_front().unwrap() == index)
+    index = index + 1 }
+index = 40
+while index < 140 { queue.push_back(index)
+    index = index + 1 }
+queue.push_front(24)
+check("growth and wrap", len(queue) == 116 and queue.front().unwrap() == 24 and queue.back().unwrap() == 139)
+index = 24
+while not is_empty(queue) { check("FIFO after wrap", queue.pop_front().unwrap() == index)
+    index = index + 1 }
+check("drained", index == 140)
+let alias = queue
+alias.push_front(7)
+check("alias", queue.back().unwrap() == 7)
+queue.clear()
+check("clear", is_empty(alias))
+alias.push_back(8)
+check("reuse", queue.pop_back().unwrap() == 8)
+struct Box { value: int }
+let objects = make_deque<Box>()
+objects.push_back(Box(value: 1))
+objects.to_slice()[0].value = 9
+check("shared payload", objects.front().unwrap().value == 9)
+try { make_slice<Deque<int>>(1,1)[0].front()
+    check("missing nil exception", false) } catch (error) { check("nil reference", error == "operation on nil collection reference") }
+println("Deque OK")
