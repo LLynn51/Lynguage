@@ -1,0 +1,4 @@
+PASS ring: empty partial full wraps snapshots capacity const generics
+PASS metrics: thresholds overlap float32 input float total int count
+PASS summary: initialization propagation grouping conservation samples
+STAGE1_TESTS_OK

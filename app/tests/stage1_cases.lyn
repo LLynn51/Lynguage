@@ -1,0 +1,122 @@
+# Test functions are combined with the application declarations by verify_stage1.ps1.
+def expect(condition: bool, label: str) -> Result<void, str> {
+    if not condition {
+        return Err("ASSERT_FAILED:" + label)
+    }
+    return Ok()
+}
+
+def check_ring() -> Result<void, str> {
+    let ring = make_ring_buffer<int>(3)?
+    expect(ring.size() == 0 and len(ring.snapshot()) == 0, "empty")?
+    ring.push(10)
+    ring.push(20)
+    let partial = ring.snapshot()
+    expect(ring.size() == 2 and len(partial) == 2, "partial size")?
+    expect(partial[0] == 10 and partial[1] == 20, "partial order")?
+    ring.push(30)
+    let full = ring.snapshot()
+    expect(ring.size() == 3 and len(full) == 3, "full size")?
+    expect(full[0] == 10 and full[1] == 20 and full[2] == 30, "full order")?
+    let value = 40
+    while value <= 110 {
+        ring.push(value)
+        value = value + 10
+    }
+    let wrapped = ring.snapshot()
+    expect(ring.size() == 3 and len(ring.slots) == 3, "bounded storage")?
+    expect(wrapped[0] == 90 and wrapped[1] == 100 and wrapped[2] == 110, "wrap order")?
+    expect(partial[0] == 10 and full[2] == 30, "older snapshots unchanged")?
+    wrapped[0] = -1
+    expect(ring.snapshot()[0] == 90, "snapshot storage independent")?
+    const view = ring
+    expect(view.size() == 3 and len(view.snapshot()) == 3, "const receiver")?
+    let single = make_ring_buffer<str>(1)?
+    single.push("old")
+    single.push("new")
+    expect(single.size() == 1 and single.snapshot()[0] == "new", "capacity one")?
+    let zero = make_ring_buffer<int>(0)
+    let negative = make_ring_buffer<int>(-2)
+    expect(zero.is_err() and negative.is_err(), "invalid capacities")?
+    expect(zero.unwrap_err() == "E_CAPACITY:must_be_positive", "capacity error")?
+    expect(negative.unwrap_err() == zero.unwrap_err(), "negative capacity error")?
+    let samples = make_ring_buffer<ErrorSample>(2)?
+    expect(len(samples.snapshot()) == 0, "no zero reference exposed")?
+    samples.push(ErrorSample(line_no: 4, code: "E_FORMAT", raw_line: "bad"))
+    expect(samples.snapshot()[0].line_no == 4, "struct payload initialized")?
+    println("PASS ring: empty partial full wraps snapshots capacity const generics")
+    return Ok()
+}
+
+def check_metrics() -> Result<void, str> {
+    let metrics = make_service_metrics(2)
+    expect(metrics.average_latency_ms() == 0.0, "empty average")?
+    expect(metrics.anomaly_rate() == 0.0, "empty rate")?
+    metrics.observe(LogRecord(seq: 1, service_id: 2, status_code: 200, latency_ms: 0.25))
+    metrics.observe(LogRecord(seq: 2, service_id: 2, status_code: 503, latency_ms: 499.75))
+    metrics.observe(LogRecord(seq: 3, service_id: 2, status_code: 404, latency_ms: 500.0))
+    metrics.observe(LogRecord(seq: 4, service_id: 2, status_code: 500, latency_ms: 1000.0))
+    expect(metrics.request_count == 4, "request count")?
+    expect(metrics.client_error_count == 1, "4xx count")?
+    expect(metrics.server_error_count == 2 and metrics.slow_count == 2, "error and slow")?
+    expect(metrics.anomaly_count == 3, "overlap counted once")?
+    expect(metrics.total_latency_ms == 2000.0, "wide total")?
+    expect(metrics.max_latency_ms == 1000.0, "narrow max")?
+    const view = metrics
+    expect(view.average_latency_ms() == 500.0 and view.anomaly_rate() == 0.75, "const metrics")?
+    let precision = make_service_metrics(1)
+    let index = 0
+    while index < 1000 {
+        precision.observe(LogRecord(seq: index + 1, service_id: 1, status_code: 200, latency_ms: 60000.0))
+        index = index + 1
+    }
+    precision.observe(LogRecord(seq: 1001, service_id: 1, status_code: 200, latency_ms: 0.25))
+    expect(precision.total_latency_ms == 60000000.25, "float32 accumulator would lose quarter")?
+    expect(precision.average_latency_ms() == 60000000.25 / 1001.0, "wide average")?
+    let wide_count = make_service_metrics(0)
+    wide_count.request_count = 2147483647
+    wide_count.observe(LogRecord(seq: 1, service_id: 0, status_code: 200, latency_ms: 0.0))
+    expect(wide_count.request_count == 2147483648, "int count exceeds int32")?
+    println("PASS metrics: thresholds overlap float32 input float total int count")
+    return Ok()
+}
+
+def check_summary() -> Result<void, str> {
+    let invalid = make_summary(0)
+    expect(invalid.is_err(), "summary propagates capacity error")?
+    expect(invalid.unwrap_err() == "E_CAPACITY:must_be_positive", "original error retained")?
+    let summary = make_summary(2)?
+    expect(len(summary.services) == 0 and len(summary.error_counts) == 0, "maps initialized")?
+    expect(summary.recent_errors.size() == 0, "samples initialized")?
+    summary.accept(LogRecord(seq: 1, service_id: 1, status_code: 200, latency_ms: 10.0))
+    summary.accept(LogRecord(seq: 2, service_id: 1, status_code: 503, latency_ms: 500.0))
+    summary.accept(LogRecord(seq: 3, service_id: 2, status_code: 404, latency_ms: 20.0))
+    summary.reject(4, "bad", "E_NUMBER:latency_ms")
+    summary.reject(5, "bad", "E_FORMAT")
+    summary.reject(6, "bad", "E_NUMBER:seq")
+    expect(summary.total_lines == 6 and summary.valid_lines == 3, "accepted totals")?
+    expect(summary.invalid_lines == 3, "rejected total")?
+    expect(summary.total_lines == summary.valid_lines + summary.invalid_lines, "conservation")?
+    expect(len(summary.services) == 2, "service partition")?
+    let first = summary.services.get(int32(1)).unwrap()
+    let second = summary.services.get(int32(2)).unwrap()
+    expect(first.request_count == 2 and first.average_latency_ms() == 255.0, "existing service updated")?
+    expect(second.request_count == 1 and second.anomaly_count == 0, "services independent")?
+    expect(summary.error_counts.get("E_NUMBER").unwrap_or(0) == 2, "category grouping")?
+    expect(summary.error_counts.get("E_FORMAT").unwrap_or(0) == 1, "format category")?
+    let samples = summary.recent_errors.snapshot()
+    expect(len(samples) == 2 and samples[0].line_no == 5 and samples[1].line_no == 6, "recent error order")?
+    expect(samples[1].code == "E_NUMBER:seq" and samples[1].raw_line == "bad", "sample detail")?
+    println("PASS summary: initialization propagation grouping conservation samples")
+    return Ok()
+}
+
+def run_stage1_tests() -> Result<void, str> {
+    check_ring()?
+    check_metrics()?
+    check_summary()?
+    return Ok()
+}
+
+run_stage1_tests().unwrap()
+println("STAGE1_TESTS_OK")

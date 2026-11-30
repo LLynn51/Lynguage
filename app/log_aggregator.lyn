@@ -1,0 +1,205 @@
+# Stage 1: state, bounded samples, and service metrics.
+# LogRecord values passed to observe/accept must already be validated.
+struct LogRecord {
+    seq: int
+    service_id: int32
+    status_code: int32
+    latency_ms: float32
+}
+
+struct ServiceMetrics {
+    service_id: int32
+    request_count: int
+    client_error_count: int
+    server_error_count: int
+    slow_count: int
+    anomaly_count: int
+    total_latency_ms: float
+    max_latency_ms: float32
+}
+
+struct ErrorSample {
+    line_no: int
+    code: str
+    raw_line: str
+}
+
+struct RingBuffer<T> {
+    slots: Slice<T>
+    capacity: int
+    next_index: int
+    count: int
+}
+
+struct AnalysisSummary {
+    total_lines: int
+    valid_lines: int
+    invalid_lines: int
+    services: Map<int32, ServiceMetrics>
+    error_counts: Map<str, int>
+    recent_errors: RingBuffer<ErrorSample>
+}
+
+def make_ring_buffer<T>(capacity: int) -> Result<RingBuffer<T>, str> {
+    if capacity <= 0 {
+        return Err("E_CAPACITY:must_be_positive")
+    }
+    # Reserve storage without exposing zero-value object references.
+    return Ok(RingBuffer<T>(
+        slots: make_slice<T>(0, capacity),
+        capacity: capacity,
+        next_index: 0,
+        count: 0
+    ))
+}
+
+def (self: RingBuffer<T>) push(value: T) -> void {
+    if self.count < self.capacity {
+        self.slots = append(self.slots, value)
+        self.count = self.count + 1
+    } else {
+        self.slots[self.next_index] = value
+    }
+    self.next_index = (self.next_index + 1) % self.capacity
+}
+
+def (const self: RingBuffer<T>) size() -> int {
+    return self.count
+}
+
+def (const self: RingBuffer<T>) snapshot() -> Slice<T> {
+    let result = make_slice<T>(0, self.count)
+    let start = 0
+    if self.count == self.capacity {
+        start = self.next_index
+    }
+    let offset = 0
+    while offset < self.count {
+        let index = (start + offset) % self.capacity
+        result = append(result, self.slots[index])
+        offset = offset + 1
+    }
+    # Storage is independent; object payloads remain shared references.
+    return result
+}
+
+def make_service_metrics(service_id: int32) -> ServiceMetrics {
+    return ServiceMetrics(
+        service_id: service_id,
+        request_count: 0,
+        client_error_count: 0,
+        server_error_count: 0,
+        slow_count: 0,
+        anomaly_count: 0,
+        total_latency_ms: 0.0,
+        max_latency_ms: 0.0
+    )
+}
+
+def is_business_anomaly(record: LogRecord) -> bool {
+    return record.status_code >= 500 or record.latency_ms >= 500.0
+}
+
+def (self: ServiceMetrics) observe(record: LogRecord) -> void {
+    self.request_count = self.request_count + 1
+    # Widen before addition to retain the precision of the accumulator.
+    self.total_latency_ms = self.total_latency_ms + float(record.latency_ms)
+    if record.latency_ms > self.max_latency_ms {
+        self.max_latency_ms = record.latency_ms
+    }
+    if record.status_code >= 400 and record.status_code < 500 {
+        self.client_error_count = self.client_error_count + 1
+    }
+    if record.status_code >= 500 {
+        self.server_error_count = self.server_error_count + 1
+    }
+    if record.latency_ms >= 500.0 {
+        self.slow_count = self.slow_count + 1
+    }
+    if is_business_anomaly(record) {
+        self.anomaly_count = self.anomaly_count + 1
+    }
+}
+
+def (const self: ServiceMetrics) average_latency_ms() -> float {
+    if self.request_count == 0 {
+        return 0.0
+    }
+    return self.total_latency_ms / float(self.request_count)
+}
+
+def (const self: ServiceMetrics) anomaly_rate() -> float {
+    if self.request_count == 0 {
+        return 0.0
+    }
+    return float(self.anomaly_count) / float(self.request_count)
+}
+
+def make_summary(sample_capacity: int) -> Result<AnalysisSummary, str> {
+    let samples = make_ring_buffer<ErrorSample>(sample_capacity)?
+    return Ok(AnalysisSummary(
+        total_lines: 0,
+        valid_lines: 0,
+        invalid_lines: 0,
+        services: make_map<int32, ServiceMetrics>(),
+        error_counts: make_map<str, int>(),
+        recent_errors: samples
+    ))
+}
+
+def error_category(code: str) -> str {
+    let parts = split(code, ":")
+    return parts[0]
+}
+
+def (self: AnalysisSummary) accept(record: LogRecord) -> void {
+    # A missing service is initialized before its first method call.
+    if not self.services.contains(record.service_id) {
+        self.services.set(record.service_id, make_service_metrics(record.service_id))
+    }
+    let metrics = self.services.get(record.service_id).unwrap()
+    metrics.observe(record)
+    self.total_lines = self.total_lines + 1
+    self.valid_lines = self.valid_lines + 1
+}
+
+def (self: AnalysisSummary) reject(line_no: int, raw_line: str, code: str) -> void {
+    let category = error_category(code)
+    let previous = self.error_counts.get(category).unwrap_or(0)
+    self.error_counts.set(category, previous + 1)
+    self.recent_errors.push(ErrorSample(
+        line_no: line_no,
+        code: code,
+        raw_line: raw_line
+    ))
+    self.total_lines = self.total_lines + 1
+    self.invalid_lines = self.invalid_lines + 1
+}
+
+# This small entry demonstrates the stage; detailed assertions live in app/tests.
+def run_stage1_demo() -> Result<void, str> {
+    let ring = make_ring_buffer<int>(3)?
+    println("ring.empty", ring.size(), ring.snapshot())
+    ring.push(10)
+    ring.push(20)
+    println("ring.partial", ring.size(), ring.snapshot())
+    ring.push(30)
+    println("ring.full", ring.size(), ring.snapshot())
+    let value = 40
+    while value <= 80 {
+        ring.push(value)
+        value = value + 10
+    }
+    println("ring.wrapped", ring.size(), ring.snapshot())
+    println("ring.invalid", make_ring_buffer<int>(0), make_ring_buffer<int>(-1))
+    let metrics = make_service_metrics(2)
+    metrics.observe(LogRecord(seq: 1, service_id: 2, status_code: 200, latency_ms: 0.25))
+    metrics.observe(LogRecord(seq: 2, service_id: 2, status_code: 503, latency_ms: 500.5))
+    println("metrics", metrics.request_count, metrics.total_latency_ms,
+        metrics.average_latency_ms(), metrics.anomaly_rate())
+    return Ok()
+}
+
+# STAGE1_ENTRY
+run_stage1_demo().unwrap()
+println("STAGE1_DEMO_OK")
