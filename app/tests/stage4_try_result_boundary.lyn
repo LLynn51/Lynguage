@@ -1,0 +1,17 @@
+# Known backend limitation: VM succeeds; transpiled Go fails to build.
+# This combination is not used by the application or the passing runtime tests.
+def probe_ok() -> Result<void, str> {
+    return Ok()
+}
+
+def probe_try_result() -> Result<void, str> {
+    try {
+        println("PROBE_TRY")
+    } catch (error) {
+        println(error)
+    }
+    probe_ok()?
+    return Ok()
+}
+
+probe_try_result().unwrap()

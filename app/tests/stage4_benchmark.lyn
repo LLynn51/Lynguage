@@ -1,0 +1,21 @@
+# Combined with application declarations; the first five rounds warm up the pipeline.
+def run_stage4_benchmark(warmup_rounds: int, measured_rounds: int) -> Result<void, str> {
+    let reference = read_file("app/data/access_100k.report.txt")?
+    let round = 0
+    while round < warmup_rounds + measured_rounds {
+        println("BENCH_ROUND", round)
+        run_timed_pipeline("app/data/access_100k.log", "app/data/stage4-benchmark.report.txt", 16)?
+        # Verify every round after the timed section without affecting its timing.
+        let saved = read_file("app/data/stage4-benchmark.report.txt")?
+        if saved != reference {
+            return Err("E_BENCHMARK:report_changed")
+        }
+        round = round + 1
+    }
+    return Ok()
+}
+
+let benchmark = run_stage4_benchmark(5, 7)
+print_run_status(benchmark)
+benchmark.unwrap()
+println("STAGE4_BENCHMARK_OK")

@@ -1,0 +1,11 @@
+# Expected compile-time failure: str and int error types cannot propagate.
+def text_error() -> Result<int, str> {
+    return Err("failure")
+}
+
+def incompatible_error() -> Result<int, int> {
+    let value = text_error()?
+    return Ok(value)
+}
+
+println("NEGATIVE_EXECUTED")

@@ -1,0 +1,28 @@
+# Positive controls for the two compile-time rejection cases.
+struct StaticCounter {
+    value: int
+}
+
+def (self: StaticCounter) change() -> void {
+    self.value = 1
+}
+
+def (const self: StaticCounter) read() -> int {
+    return self.value
+}
+
+def text_error() -> Result<int, str> {
+    return Err("failure")
+}
+
+def compatible_error() -> Result<int, str> {
+    let value = text_error()?
+    return Ok(value)
+}
+
+let counter = StaticCounter(value: 0)
+counter.change()
+const view = counter
+if view.read() == 1 and compatible_error().is_err() {
+    println("STATIC_CONTROLS_OK")
+}

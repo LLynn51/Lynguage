@@ -1,0 +1,10 @@
+# Expected compile-time failure; NEGATIVE_EXECUTED must never be printed.
+struct StaticCounter {
+    value: int
+}
+
+def (const self: StaticCounter) change() -> void {
+    self.value = 1
+}
+
+println("NEGATIVE_EXECUTED")

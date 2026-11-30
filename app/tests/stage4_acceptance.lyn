@@ -1,0 +1,92 @@
+# Combined with the application declarations; random input is generated once.
+def stage4_expect(condition: bool, label: str) -> Result<void, str> {
+    if not condition {
+        return Err("ASSERT_FAILED:" + label)
+    }
+    return Ok()
+}
+
+def check_fixed_random_input() -> Result<void, str> {
+    let content = read_file("app/data/stage4-random-10k.log")?
+    let summary = analyze_text(content, 16)?
+    stage4_expect(summary.total_lines == 10000 and summary.valid_lines == 9200, "random valid count")?
+    stage4_expect(summary.invalid_lines == 800 and len(summary.error_counts) == 8, "random invalid count")?
+    let lines = split(content, "\n")
+    stage4_expect(len(lines) == 10001 and lines[10000] == "", "random physical lines")?
+    let codes = split("E_FORMAT|E_NUMBER:latency_ms|E_SERVICE|E_STATUS|E_LATENCY_NEGATIVE|E_LATENCY_NONFINITE|E_SEQUENCE|E_LATENCY_RANGE", "|")
+    let index = 0
+    while index < 10000 {
+        let result = parse_log_line(lines[index])
+        let residue = (index + 1) % 100
+        if residue >= 1 and residue <= 8 {
+            stage4_expect(result.is_err(), "fixed random dirty position")?
+            stage4_expect(result.unwrap_err() == codes[residue - 1], "fixed random dirty code")?
+        } else {
+            stage4_expect(result.is_ok(), "random normal record")?
+            let record = result.unwrap()
+            stage4_expect(record.seq == index + 1, "random sequence retained")?
+            stage4_expect(record.service_id >= 0 and record.service_id <= 7, "random service bounds")?
+            stage4_expect(record.latency_ms >= 0.0 and record.latency_ms < 1000.0, "random latency bounds")?
+        }
+        index = index + 1
+    }
+    let counts = summary.error_counts.values()
+    index = 0
+    while index < len(counts) {
+        stage4_expect(counts[index] == 100, "random each error category")?
+        index = index + 1
+    }
+    let rows = split(render_report(summary), "\n")
+    stage4_expect(rows[2] == "CONSERVATION\tlines=true\tservices=true\tparse_errors=true", "random conservation")?
+    println("PASS fixed random input: 10000 rows 9200 valid 800 invalid each_error 100")
+    return Ok()
+}
+
+def runtime_boundary_flags() -> Slice<bool> {
+    let bounds_caught = false
+    try {
+        let empty = make_slice<int>(0, 0)
+        println(empty[0])
+    } catch (error) {
+        bounds_caught = true
+    }
+    let division_caught = false
+    try {
+        let zero = 0
+        println(1 / zero)
+    } catch (error) {
+        division_caught = true
+    }
+    let result_caught = false
+    let ordinary_error_observed = false
+    try {
+        let ordinary_error: Result<int, str> = Err("recoverable")
+        ordinary_error_observed = ordinary_error.is_err()
+    } catch (error) {
+        result_caught = true
+    }
+    let flags = make_slice<bool>(3, 3)
+    flags[0] = bounds_caught
+    flags[1] = division_caught
+    flags[2] = ordinary_error_observed and not result_caught
+    return flags
+}
+
+def check_runtime_boundaries() -> Result<void, str> {
+    # Keep try/catch and ? in separate functions for the current transpiler.
+    let flags = runtime_boundary_flags()
+    stage4_expect(flags[0], "slice bounds runtime error caught")?
+    stage4_expect(flags[1], "integer division by zero caught")?
+    stage4_expect(flags[2], "Err remains a value and does not trigger catch")?
+    println("PASS runtime boundaries: bounds division Err value semantics")
+    return Ok()
+}
+
+def run_stage4_acceptance() -> Result<void, str> {
+    check_fixed_random_input()?
+    check_runtime_boundaries()?
+    return Ok()
+}
+
+run_stage4_acceptance().unwrap()
+println("STAGE4_ACCEPTANCE_OK")
