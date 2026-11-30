@@ -114,6 +114,14 @@ type WhileStmt struct {
 	Body      *Block
 }
 
+// TryCatchStmt 捕获 Body 执行期间产生的运行时异常。Error 只在 Catch 中可见。
+type TryCatchStmt struct {
+	NodeSpan
+	Body  *Block
+	Error Identifier
+	Catch *Block
+}
+
 type ReturnStmt struct {
 	NodeSpan
 	Value Expr // 无返回表达式时为 nil。
@@ -208,6 +216,9 @@ func (*IfStmt) itemNode() {}
 // itemNode 允许循环语句出现在程序顶层。
 func (*WhileStmt) itemNode() {}
 
+// itemNode 允许异常处理语句出现在程序顶层。
+func (*TryCatchStmt) itemNode() {}
+
 // itemNode 允许语法树记录顶层的 return，供后续语义检查诊断。
 func (*ReturnStmt) itemNode() {}
 
@@ -225,6 +236,9 @@ func (*IfStmt) stmtNode() {}
 
 // stmtNode 允许循环语句出现在代码块中。
 func (*WhileStmt) stmtNode() {}
+
+// stmtNode 允许异常处理语句出现在代码块中。
+func (*TryCatchStmt) stmtNode() {}
 
 // stmtNode 允许返回语句出现在代码块中。
 func (*ReturnStmt) stmtNode() {}

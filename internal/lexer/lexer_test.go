@@ -17,10 +17,11 @@ import (
 func TestLexemeKinds(t *testing.T) {
 	t.Run("关键字和标识符", func(t *testing.T) {
 		// 关键字必须完整匹配，Unicode 数字可出现在标识符的后续位置。
-		assertLexemes(t, "def let const struct if elif else while return true false and or not define Def _名٢ Result Slice",
+		assertLexemes(t, "def let const struct if elif else while try catch return true false and or not define Def _名٢ Result Slice",
 			[]lexeme{
 				{lexer.Def, "def"}, {lexer.Let, "let"}, {lexer.Const, "const"}, {lexer.Struct, "struct"},
 				{lexer.If, "if"}, {lexer.Elif, "elif"}, {lexer.Else, "else"}, {lexer.While, "while"},
+				{lexer.Try, "try"}, {lexer.Catch, "catch"},
 				{lexer.Return, "return"}, {lexer.True, "true"}, {lexer.False, "false"},
 				{lexer.And, "and"}, {lexer.Or, "or"}, {lexer.Not, "not"},
 				{lexer.Identifier, "define"}, {lexer.Identifier, "Def"}, {lexer.Identifier, "_名٢"},

@@ -259,6 +259,23 @@ func (f *functionCompiler) statement(stmt ast.Stmt) {
 		f.block(node.Body)
 		f.emit(OP_JUMP, start, node.Span())
 		f.patch(end)
+	case *ast.TryCatchStmt:
+		// catch 名称拥有独立作用域，但槽位必须在安装处理器时预先确定。
+		catchSlot := f.function.locals
+		f.function.locals++
+		site := len(f.function.exceptions)
+		f.function.exceptions = append(f.function.exceptions, exceptionSite{local: catchSlot})
+		f.emit(OP_CATCH_PUSH, site, node.Span())
+		f.block(node.Body)
+		f.emit(OP_CATCH_POP, 0, node.Span())
+		end := f.emit(OP_JUMP, 0, node.Span())
+		f.function.exceptions[site].target = len(f.function.code)
+		f.scopes = append(f.scopes, map[string]int{node.Error.Text: catchSlot})
+		for _, stmt := range node.Catch.Statements {
+			f.statement(stmt)
+		}
+		f.scopes = f.scopes[:len(f.scopes)-1]
+		f.patch(end)
 	default:
 		f.fail(stmt.Span(), "unsupported statement %T", stmt)
 	}

@@ -118,11 +118,19 @@ type frame struct {
 
 // machine 保存单次运行的全局变量、共享操作数栈和调用栈。
 type machine struct {
-	program *Program
-	output  io.Writer
-	globals []any
-	stack   []any
-	frames  []frame
+	program  *Program
+	output   io.Writer
+	globals  []any
+	stack    []any
+	frames   []frame
+	handlers []exceptionHandler
+}
+
+// exceptionHandler 是一次动态 try 执行保存的恢复点。
+type exceptionHandler struct {
+	frame int
+	stack int
+	site  int
 }
 
 // 执行循环从顶层帧开始取指。step 调用栈及帧辅助函数实现指令效果，
@@ -145,7 +153,11 @@ func Run(program *Program, output io.Writer) error {
 		// 先推进指令位置，跳转才能覆盖它，函数返回后调用方也能从下一条继续。
 		f.ip++
 		if err := m.step(f, ins); err != nil {
-			return &RuntimeError{Span: ins.Span, Message: err.Error()}
+			failure := &RuntimeError{Span: ins.Span, Message: err.Error()}
+			if m.handle(failure) {
+				continue
+			}
+			return failure
 		}
 	}
 	return nil
@@ -184,6 +196,10 @@ func (m *machine) enter(index int, args, typeZeros []any) {
 // leave 退出当前帧，恢复调用方栈高度，并将返回值交给调用方。
 func (m *machine) leave(value any) {
 	last := len(m.frames) - 1
+	// return 会越过当前帧内尚未结束的 try，移除其动态处理器。
+	for len(m.handlers) != 0 && m.handlers[len(m.handlers)-1].frame >= last {
+		m.handlers = m.handlers[:len(m.handlers)-1]
+	}
 	// 普通返回和 ? 失败共用这里，同时释放帧内未消费的临时值和局部引用。
 	m.truncate(m.frames[last].base)
 	m.frames[last] = frame{}
@@ -191,6 +207,26 @@ func (m *machine) leave(value any) {
 	if last != 0 {
 		m.push(value)
 	}
+}
+
+// handle 将异常交给最内层活动处理器，并清理失败表达式和被展开的调用帧。
+func (m *machine) handle(failure *RuntimeError) bool {
+	if len(m.handlers) == 0 {
+		return false
+	}
+	last := len(m.handlers) - 1
+	handler := m.handlers[last]
+	m.handlers = m.handlers[:last]
+	for i := len(m.frames) - 1; i > handler.frame; i-- {
+		m.frames[i] = frame{}
+	}
+	m.frames = m.frames[:handler.frame+1]
+	m.truncate(handler.stack)
+	f := &m.frames[handler.frame]
+	site := f.function.exceptions[handler.site]
+	f.locals[site.local] = failure.Message
+	f.ip = site.target
+	return true
 }
 
 // resolve 在当前调用帧中求出零值，按需读取类型形参槽位或构造嵌套的 Err。
@@ -297,6 +333,17 @@ func (m *machine) step(f *frame, ins Instruction) error {
 			// 直接返回原来的错误载荷，并丢弃当前表达式和帧内残留的操作数。
 			m.leave(result)
 		}
+	case OP_CATCH_PUSH:
+		m.handlers = append(m.handlers, exceptionHandler{
+			frame: len(m.frames) - 1,
+			stack: len(m.stack),
+			site:  operand,
+		})
+	case OP_CATCH_POP:
+		if len(m.handlers) == 0 {
+			return fmt.Errorf("catch stack underflow")
+		}
+		m.handlers = m.handlers[:len(m.handlers)-1]
 	case OP_RETURN:
 		m.leave(m.pop())
 	default:

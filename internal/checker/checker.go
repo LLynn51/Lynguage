@@ -680,6 +680,19 @@ func (c context) statement(stmt ast.Stmt) (bool, error) {
 		_, err := c.nestedBlock(stmt.Body)
 		known, truth := literalBool(stmt.Condition)
 		return known && truth, err
+	case *ast.TryCatchStmt:
+		tryExits, err := c.nestedBlock(stmt.Body)
+		if err != nil {
+			return false, err
+		}
+		// catch 参数是仅在处理分支中可见的只读字符串。
+		handler := c
+		handler.scope = newScope(c.scope)
+		if err := handler.scope.define(stmt.Error, binding{typ: strType, constant: true}); err != nil {
+			return false, err
+		}
+		catchExits, err := handler.block(stmt.Catch)
+		return tryExits && catchExits, err
 	default:
 		return false, errorAt(stmt.Span(), "unsupported statement %T", stmt)
 	}

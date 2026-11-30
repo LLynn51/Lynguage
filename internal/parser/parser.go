@@ -305,11 +305,47 @@ func (p *parser) parseStatement() (ast.Stmt, error) {
 			Condition: branch.Condition,
 			Body:      branch.Body,
 		}, nil
+	case lexer.Try:
+		return p.parseTryCatch()
 	case lexer.Return:
 		return p.parseReturn()
 	default:
 		return p.parseExpressionStatement()
 	}
+}
+
+// parseTryCatch 读取 try 主体以及紧随其后的 catch (name) 主体。
+func (p *parser) parseTryCatch() (*ast.TryCatchStmt, error) {
+	start := p.advance()
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+	// 与 if/else 相同，catch 可以和 try 的闭花括号同行或另起一行。
+	p.skipNewlines()
+	if _, err := p.expect(lexer.Catch); err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.LParen); err != nil {
+		return nil, err
+	}
+	name, err := p.parseIdentifier()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.RParen); err != nil {
+		return nil, err
+	}
+	handler, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.TryCatchStmt{
+		NodeSpan: sourceSpan(start.Span.Start, handler.Span().End),
+		Body:     body,
+		Error:    name,
+		Catch:    handler,
+	}, nil
 }
 
 // parseBinding 读取 let 或 const 绑定、可选类型标注和必需的初始值。

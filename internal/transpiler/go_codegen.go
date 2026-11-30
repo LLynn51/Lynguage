@@ -19,22 +19,25 @@ type methodKey struct {
 }
 
 type generator struct {
-	output     strings.Builder
-	info       *checker.Info
-	structures map[string]*ast.StructDecl
-	functions  map[string]*ast.FuncDecl
-	methods    map[methodKey]*ast.FuncDecl
-	graph      typeGraph
-	erased     bool
-	decl       ast.Item
-	scopes     []map[string]string
-	typeParams map[string]string
-	typeIDs    map[string]int
-	returnType *ast.TypeRef
-	indent     int
-	nextLocal  int
-	nextValue  int
-	err        error
+	output         strings.Builder
+	info           *checker.Info
+	structures     map[string]*ast.StructDecl
+	functions      map[string]*ast.FuncDecl
+	methods        map[methodKey]*ast.FuncDecl
+	graph          typeGraph
+	erased         bool
+	decl           ast.Item
+	scopes         []map[string]string
+	typeParams     map[string]string
+	typeIDs        map[string]int
+	returnType     *ast.TypeRef
+	captureReturns bool
+	returnFlag     string
+	returnValue    string
+	indent         int
+	nextLocal      int
+	nextValue      int
+	err            error
 }
 
 // 先登记结构体和方法签名，再分别生成声明和入口。声明可前向引用，
@@ -221,7 +224,21 @@ func (g *generator) function(decl *ast.FuncDecl) {
 		// 入体时实参已经求值，空引用的报错位置来自调用点。
 		g.line("if %s == nil { lynFail(lynCallAt, %q) }", receiverName, "method call on nil struct reference")
 	}
-	if !g.statements(decl.Body.Statements) {
+	if containsTry(decl.Body) {
+		// try 主体由闭包隔离，以便 recover 后继续执行；共享返回槽把闭包内的
+		// return 无损传回当前 Lynguage 函数，并支持任意层嵌套的 try/catch。
+		g.captureReturns = true
+		g.returnFlag, g.returnValue = "lynDidReturn", "lynReturnValue"
+		g.line("var %s bool", g.returnFlag)
+		g.line("var %s %s", g.returnValue, g.goType(decl.ReturnType))
+		g.line("lynBody := func() {")
+		g.indent++
+		g.statements(decl.Body.Statements)
+		g.indent--
+		g.line("}")
+		g.line("lynBody()")
+		g.line("return %s", g.returnValue)
+	} else if !g.statements(decl.Body.Statements) {
 		// Go 的终止语句判定与 Lynguage 不同，只在 Go 需要时补上块尾路径。
 		if g.goType(decl.ReturnType) == "lynVoid" {
 			g.line("return lynVoid{}")
@@ -333,6 +350,8 @@ func (g *generator) resetBody() {
 	g.typeParams = make(map[string]string)
 	g.typeIDs = make(map[string]int)
 	g.nextLocal, g.nextValue = 0, 0
+	g.captureReturns = false
+	g.returnFlag, g.returnValue = "", ""
 }
 
 // bindLocal 在当前词法作用域登记一个唯一的 Go 变量名。
@@ -419,7 +438,15 @@ func (g *generator) statement(stmt ast.Stmt) bool {
 	case *ast.ExprStmt:
 		g.line("_ = %s", g.value(node.Expr))
 	case *ast.ReturnStmt:
-		if node.Value == nil {
+		if g.captureReturns {
+			if node.Value == nil {
+				g.line("%s = lynVoid{}", g.returnValue)
+			} else {
+				g.line("%s = %s", g.returnValue, g.value(node.Value))
+			}
+			g.line("%s = true", g.returnFlag)
+			g.line("return")
+		} else if node.Value == nil {
 			g.line("return lynVoid{}")
 		} else {
 			g.line("return %s", g.value(node.Value))
@@ -429,10 +456,70 @@ func (g *generator) statement(stmt ast.Stmt) bool {
 		return g.conditional(node.Branches, node.Else)
 	case *ast.WhileStmt:
 		return g.loop(node)
+	case *ast.TryCatchStmt:
+		return g.tryCatch(node)
 	default:
 		g.fail(stmt.Span(), "unsupported statement %T", stmt)
 	}
 	return false
+}
+
+// containsTry 判断函数是否需要返回槽包装。嵌套控制流中的异常处理也算在内。
+func containsTry(block *ast.Block) bool {
+	for _, stmt := range block.Statements {
+		switch node := stmt.(type) {
+		case *ast.TryCatchStmt:
+			return true
+		case *ast.IfStmt:
+			for _, branch := range node.Branches {
+				if containsTry(branch.Body) {
+					return true
+				}
+			}
+			if node.Else != nil && containsTry(node.Else) {
+				return true
+			}
+		case *ast.WhileStmt:
+			if containsTry(node.Body) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tryCatch 用独立闭包建立 recover 边界。catch 自身的异常不会被同一个
+// 处理器再次捕获，而会自然传播给外层 try 或程序入口。
+func (g *generator) tryCatch(node *ast.TryCatchStmt) bool {
+	failure := fmt.Sprintf("lynFailure%d", g.nextValue)
+	g.nextValue++
+	g.line("%s := lynCatch(func() {", failure)
+	g.indent++
+	tryEnds := g.block(node.Body)
+	g.indent--
+	g.line("})")
+	if g.captureReturns {
+		g.line("if %s { return }", g.returnFlag)
+	}
+	g.line("if %s != nil {", failure)
+	g.indent++
+	g.line("%s = lynCatch(func() {", failure)
+	g.indent++
+	g.scopes = append(g.scopes, make(map[string]string))
+	errorName := g.bindLocal(node.Error.Text)
+	g.line("%s := %s.message", errorName, failure)
+	g.line("_ = %s", errorName)
+	catchEnds := g.statements(node.Catch.Statements)
+	g.scopes = g.scopes[:len(g.scopes)-1]
+	g.indent--
+	g.line("})")
+	if g.captureReturns {
+		g.line("if %s { return }", g.returnFlag)
+	}
+	g.line("if %s != nil { panic(*%s) }", failure, failure)
+	g.indent--
+	g.line("}")
+	return tryEnds && catchEnds
 }
 
 // conditional 将 if 和 elif 展开为嵌套的 Go 条件块，并汇总各分支的终止状态。

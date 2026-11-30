@@ -27,6 +27,8 @@ const (
 	Elif   Kind = "elif"
 	Else   Kind = "else"
 	While  Kind = "while"
+	Try    Kind = "try"
+	Catch  Kind = "catch"
 	Return Kind = "return"
 	True   Kind = "true"
 	False  Kind = "false"
@@ -61,7 +63,7 @@ const (
 
 var keywords = map[string]Kind{
 	"def": Def, "let": Let, "const": Const, "struct": Struct,
-	"if": If, "elif": Elif, "else": Else, "while": While, "return": Return,
+	"if": If, "elif": Elif, "else": Else, "while": While, "try": Try, "catch": Catch, "return": Return,
 	"true": True, "false": False, "and": And, "or": Or, "not": Not,
 }
 

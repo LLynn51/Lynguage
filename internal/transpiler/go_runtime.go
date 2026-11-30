@@ -42,6 +42,21 @@ func lynFail(at lynLocation, pattern string, args ...any) {
 	panic(lynRuntimeError{at: at, message: fmt.Sprintf(pattern, args...)})
 }
 
+// lynCatch 只截获语言运行时异常；宿主实现错误仍保留原始 panic 和调用栈。
+func lynCatch(body func()) (failure *lynRuntimeError) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if runtimeFailure, ok := recovered.(lynRuntimeError); ok {
+				failure = &runtimeFailure
+				return
+			}
+			panic(recovered)
+		}
+	}()
+	body()
+	return nil
+}
+
 // lynReportFailure 输出 Lynguage 运行时诊断，并用非零状态结束进程。
 func lynReportFailure() {
 	if recovered := recover(); recovered != nil {
